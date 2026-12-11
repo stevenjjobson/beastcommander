@@ -1,0 +1,350 @@
+-- Settings window: opened by clicking the ring in Edit Mode, or with /beastcommander.
+-- Widgets follow HunterKit's Options.lua (plain Blizzard templates that work on Forever).
+local _, ns = ...
+
+local Options = {}
+ns.Options = Options
+
+local win
+local refreshers = {}
+
+-------------------------------------------------------------------------------
+-- Blizzard's pet bar and pet frame (the small portrait under yours): hidden by moving them under a hidden
+-- frame, out of combat, as Dominos does (bars/petBar.lua). Hide() would be undone by Blizzard's own code,
+-- and is blocked in combat.
+-------------------------------------------------------------------------------
+local hider
+local HIDEABLE = {
+    petbar = { setting = "hidePetBar", names = { "PetActionBar", "PetActionBarFrame" } },
+    petframe = { setting = "hidePetFrame", names = { "PetFrame" } },
+}
+
+local function Find(which)
+    for _, name in ipairs(HIDEABLE[which].names) do
+        local f = rawget(_G, name)
+        if f then return f end
+    end
+end
+
+-- Whether Blizzard's pet bar ("petbar") or pet frame ("petframe") is where Blizzard put it.
+function Options.BlizzardShown(which)
+    local f = Find(which)
+    return not (f and hider and f:GetParent() == hider)
+end
+function Options.PetBarShown() return Options.BlizzardShown("petbar") end
+
+function Options.ApplyBlizzard()
+    ns.RunOutOfCombat(function()
+        for which, h in pairs(HIDEABLE) do
+            local f = Find(which)
+            if f then
+                if ns.db[h.setting] then
+                    if not hider then
+                        hider = CreateFrame("Frame", nil, UIParent)
+                        hider:SetAllPoints(UIParent)
+                        hider:Hide()
+                    end
+                    if f:GetParent() ~= hider then
+                        h.parent = f:GetParent()
+                        f:SetParent(hider)
+                    end
+                    -- Blizzard's own code puts these frames back under their old parent now and then
+                    -- (zoning, a new pet, leaving Edit Mode): whenever it does, hide them again.
+                    if not h.hooked then
+                        h.hooked = true
+                        hooksecurefunc(f, "SetParent", function(_, parent)
+                            if ns.db[h.setting] and parent ~= hider then Options.ApplyBlizzard() end
+                        end)
+                    end
+                elseif hider and f:GetParent() == hider then
+                    f:SetParent(h.parent or UIParent)
+                end
+            end
+        end
+    end, "blizzard")
+end
+Options.ApplyPetBar = Options.ApplyBlizzard
+
+ns.RegisterModule("Options", Options)
+function Options:Init()
+    Options.ApplyBlizzard()
+    ns.On("PLAYER_ENTERING_WORLD", Options.ApplyBlizzard)
+    ns.OnUnit("UNIT_PET", "player", Options.ApplyBlizzard)
+    if EventRegistry and EventRegistry.RegisterCallback then
+        EventRegistry:RegisterCallback("EditMode.Exit", Options.ApplyBlizzard, Options)
+    end
+    Options.RegisterSettings()
+end
+
+-------------------------------------------------------------------------------
+-- Widgets
+-------------------------------------------------------------------------------
+local function Label(parent, text, font)
+    local fs = parent:CreateFontString(nil, "OVERLAY", font or "GameFontHighlight")
+    fs:SetText(text)
+    fs:SetJustifyH("LEFT")
+    return fs
+end
+
+local function Button(parent, text, w, onClick)
+    local b = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
+    b:SetSize(w or 120, 22)
+    b:SetText(text)
+    if onClick then b:SetScript("OnClick", onClick) end
+    return b
+end
+
+local function Tip(widget, title, tip)
+    widget:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetText(title, 1, 1, 1)
+        GameTooltip:AddLine(tip, nil, nil, nil, true)
+        GameTooltip:Show()
+    end)
+    widget:SetScript("OnLeave", function() GameTooltip:Hide() end)
+end
+
+local function Checkbox(parent, y, text, get, set, tip)
+    local cb = CreateFrame("CheckButton", nil, parent, "UICheckButtonTemplate")
+    cb:SetSize(24, 24)
+    cb:SetPoint("TOPLEFT", 12, y)
+    local lbl = Label(parent, text)
+    lbl:SetPoint("LEFT", cb, "RIGHT", 4, 0)
+    cb:SetScript("OnClick", function(self)
+        if set(self:GetChecked() and true or false) == false then self:SetChecked(get() and true or false) end
+    end)
+    if tip then Tip(cb, text, tip) end
+    table.insert(refreshers, function() cb:SetChecked(get() and true or false) end)
+    return cb
+end
+
+-- Click to cycle forward, right-click to go back (used only if the client has no dropdown template).
+local function Cycle(parent, y, text, values, get, set)
+    local lbl = Label(parent, text)
+    lbl:SetPoint("TOPLEFT", 16, y - 4)
+    local b = Button(parent, "", 180)
+    b:SetPoint("TOPLEFT", 140, y)
+    local function upd()
+        local cur = get()
+        b:SetText("?")
+        for _, v in ipairs(values()) do
+            if v[1] == cur then b:SetText(v[2]) end
+        end
+    end
+    b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    b:SetScript("OnClick", function(_, button)
+        local vals, cur, idx = values(), get(), 0
+        if #vals == 0 then return end
+        for i, v in ipairs(vals) do if v[1] == cur then idx = i end end
+        if button == "RightButton" then idx = idx - 2 end
+        idx = (idx % #vals) + 1
+        set(vals[idx][1])
+        upd()
+    end)
+    Tip(b, text, "Click for the next one, right-click for the previous one.")
+    table.insert(refreshers, upd)
+end
+
+-- Blizzard's dropdown (WowStyle1DropdownTemplate + SetupMenu / CreateRadio, as Questie and Auctionator
+-- use on Forever). values() -> { { value, label }, ... }, rebuilt each time the menu opens.
+local function Dropdown(parent, y, text, values, get, set)
+    local ok, dd = pcall(CreateFrame, "DropdownButton", nil, parent, "WowStyle1DropdownTemplate")
+    if not ok or not dd or not dd.SetupMenu then return Cycle(parent, y, text, values, get, set) end
+    local lbl = Label(parent, text)
+    lbl:SetPoint("TOPLEFT", 16, y - 4)
+    dd:SetPoint("TOPLEFT", 140, y + 2)
+    dd:SetWidth(180)
+    dd:SetupMenu(function(_, root)
+        for _, v in ipairs(values()) do
+            root:CreateRadio(v[2], function() return get() == v[1] end, function() set(v[1]) end, v[1])
+        end
+    end)
+    -- (regenerating updates the text shown on the closed dropdown)
+    table.insert(refreshers, function() dd:GenerateMenu() end)
+end
+
+-- [-] value [+]
+local function Stepper(parent, y, text, min, max, step, get, set, fmt)
+    local lbl = Label(parent, text)
+    lbl:SetPoint("TOPLEFT", 16, y - 4)
+    local minus = Button(parent, "-", 24)
+    minus:SetPoint("TOPLEFT", 140, y)
+    local val = Label(parent, "")
+    val:SetWidth(60)
+    val:SetJustifyH("CENTER")
+    val:SetPoint("LEFT", minus, "RIGHT", 4, 0)
+    local plus = Button(parent, "+", 24)
+    plus:SetPoint("LEFT", val, "RIGHT", 4, 0)
+    local function upd() val:SetText((fmt or "%d"):format(get())) end
+    minus:SetScript("OnClick", function() set(math.max(min, get() - step)); upd() end)
+    plus:SetScript("OnClick", function() set(math.min(max, get() + step)); upd() end)
+    table.insert(refreshers, upd)
+end
+
+local function Refresh()
+    for _, f in ipairs(refreshers) do f() end
+end
+
+-------------------------------------------------------------------------------
+-- The controls, built into a frame: once for the Edit Mode window, once for the AddOns options page.
+-------------------------------------------------------------------------------
+local function BuildControls(parent)
+    Checkbox(parent, 0, "Hide Blizzard's pet bar",
+        function() return ns.db.hidePetBar end,
+        function(hide)
+            ns.db.hidePetBar = hide
+            Options.ApplyBlizzard()
+            if InCombatLockdown() then ns.Print("Blizzard's pet bar changes when combat ends.") end
+            Refresh()
+        end,
+        "Beast Commander does everything the pet bar does. Untick to bring it back.")
+
+    Checkbox(parent, -28, "Hide Blizzard's pet frame",
+        function() return ns.db.hidePetFrame end,
+        function(hide)
+            ns.db.hidePetFrame = hide
+            Options.ApplyBlizzard()
+            if InCombatLockdown() then ns.Print("Blizzard's pet frame changes when combat ends.") end
+            Refresh()
+        end,
+        "The small pet portrait and health bar under your own. Beast Commander's ring shows the same. "
+            .. "Untick to bring it back.")
+
+    Checkbox(parent, -56, "Larger slices for abilities you press",
+        function() return ns.db.bigManual end,
+        function(on)
+            ns.db.bigManual = on
+            ns.Ring:Refresh()
+            Refresh()
+        end,
+        "Abilities not on autocast get a slice reaching further out, so the ones you press yourself stand "
+            .. "out from the ones your pet uses on its own.")
+
+    Checkbox(parent, -84, "Show the ring with Lone Wolf",
+        function() return ns.db.loneWolfShow end,
+        function(on)
+            ns.db.loneWolfShow = on
+            ns.Ring:ApplyVisibility()
+            if InCombatLockdown() then ns.Print("The ring changes when combat ends.") end
+            Refresh()
+        end,
+        "With the Lone Wolf talent and no pet out, the ring hides. Tick to keep the portrait (Call Pet) "
+            .. "showing anyway. Without Lone Wolf this does nothing.")
+
+    Checkbox(parent, -112, "Use Beast Commander's training window",
+        function() return ns.db.ownTraining ~= false end,
+        function(on)
+            ns.db.ownTraining = on
+            Refresh()
+        end,
+        "Beast Training opens Beast Commander's window: every rank of your pet's abilities, what each costs, "
+            .. "and where to tame the ones you're missing. Untick to use Blizzard's window.")
+
+    Dropdown(parent, -148, "Background", ns.Look.BackgroundChoices,
+        function() return ns.Look.BackgroundSetting() end,
+        function(v) ns.db.background = v; ns.Ring:Paint(); Refresh() end)
+
+    Stepper(parent, -182, "Pet colour tint", 0, 60, 5,
+        function() return ns.db.tint end,
+        function(v) ns.db.tint = v; ns.Ring:Paint(); Refresh() end, "%d%%")
+
+    Stepper(parent, -214, "Size", 60, 160, 10,
+        function() return math.floor(ns.db.scale * 100 + 0.5) end,
+        function(v) ns.db.scale = v / 100; ns.Ring:ApplyPosition(); Refresh() end, "%d%%")
+
+    local reset = Button(parent, "Reset position", 120, function()
+        for i = 1, 4 do ns.db.point[i] = ns.defaults.point[i] end
+        ns.Ring:ApplyPosition()
+    end)
+    reset:SetPoint("TOPLEFT", 140, -246)
+end
+
+-------------------------------------------------------------------------------
+-- Window (opened by clicking the ring in Edit Mode, or /beastcommander)
+-------------------------------------------------------------------------------
+local function Build()
+    win = CreateFrame("Frame", "BeastCommanderOptions", UIParent, "BackdropTemplate")
+    win:SetSize(340, 328)
+    win:SetPoint("CENTER")
+    win:SetFrameStrata("FULLSCREEN_DIALOG")
+    win:SetClampedToScreen(true)
+    win:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8x8", edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = 1 })
+    win:SetBackdropColor(0.06, 0.06, 0.08, 0.97)
+    win:SetBackdropBorderColor(0.67, 0.83, 0.45, 0.6)
+    win:EnableMouse(true)
+    win:SetMovable(true)
+    win:RegisterForDrag("LeftButton")
+    win:SetScript("OnDragStart", win.StartMoving)
+    win:SetScript("OnDragStop", win.StopMovingOrSizing)
+    table.insert(UISpecialFrames, "BeastCommanderOptions") -- Esc closes it
+
+    local title = Label(win, ns.COLOR .. "Beast Commander|r  " .. ns.version, "GameFontNormalLarge")
+    title:SetPoint("TOPLEFT", 14, -12)
+    local close = CreateFrame("Button", nil, win, "UIPanelCloseButton")
+    close:SetPoint("TOPRIGHT", -2, -2)
+
+    local content = CreateFrame("Frame", nil, win)
+    content:SetPoint("TOPLEFT", 0, -40)
+    content:SetPoint("BOTTOMRIGHT")
+    BuildControls(content)
+
+    -- While the window is open the ring can be dragged, as in Edit Mode.
+    win:SetScript("OnShow", function()
+        Refresh()
+        ns.Ring.optionsOpen = true
+        ns.Ring:ApplyLock()
+    end)
+    win:SetScript("OnHide", function()
+        ns.Ring.optionsOpen = nil
+        ns.Ring:ApplyLock()
+    end)
+    win:Hide()
+end
+
+-- nextToRing: place the window beside the ring (opened from Edit Mode).
+function Options:Show(nextToRing)
+    if not win then Build() end
+    local ring = ns.Ring.root
+    win:ClearAllPoints()
+    if nextToRing and ring then
+        local x = ring:GetCenter() or 0
+        if x * ring:GetEffectiveScale() > (UIParent:GetWidth() * UIParent:GetEffectiveScale()) / 2 then
+            win:SetPoint("RIGHT", ring, "LEFT", -12, 0)
+        else
+            win:SetPoint("LEFT", ring, "RIGHT", 12, 0)
+        end
+    else
+        win:SetPoint("CENTER")
+    end
+    win:Show()
+    Refresh()
+end
+
+function Options:Hide()
+    if win then win:Hide() end
+end
+
+function Options:Toggle()
+    if win and win:IsShown() then win:Hide() else self:Show(false) end
+end
+
+-------------------------------------------------------------------------------
+-- Esc -> Options -> AddOns -> Beast Commander (the same controls, on the game's own options page)
+-------------------------------------------------------------------------------
+function Options.RegisterSettings()
+    if not (Settings and Settings.RegisterCanvasLayoutCategory and Settings.RegisterAddOnCategory) then return end
+    local panel = CreateFrame("Frame")
+    local title = Label(panel, ns.COLOR .. "Beast Commander|r  " .. ns.version, "GameFontHighlightLarge")
+    title:SetPoint("TOPLEFT", 16, -16)
+    local about = Label(panel, "A round hunter pet bar. Move it in Edit Mode; click it there for these settings too.",
+        "GameFontNormal")
+    about:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -8)
+    local content = CreateFrame("Frame", nil, panel)
+    content:SetPoint("TOPLEFT", 4, -70)
+    content:SetSize(400, 292)
+    BuildControls(content)
+    panel:SetScript("OnShow", Refresh)
+    local category = Settings.RegisterCanvasLayoutCategory(panel, "Beast Commander")
+    Settings.RegisterAddOnCategory(category)
+    Options.category = category
+end

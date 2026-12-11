@@ -1,0 +1,11 @@
+# For the CurseForge / BigWigs packager, if this folder is ever pushed to a git host with a webhook.
+# tools/build_release.py makes the same zip locally.
+package-as: BeastCommander
+
+manual-changelog:
+  filename: CHANGELOG.md
+  markup-type: markdown
+
+ignore:
+  - tools
+  - preview.png

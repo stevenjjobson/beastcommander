@@ -1,0 +1,19 @@
+## Interface: 16001
+## Title: Beast Commander
+## Notes: A round hunter pet bar: portrait, health, focus and happiness rings, with your pet's abilities, stance, movement and Mend Pet around it. /beastcommander
+## Version: 0.20.0
+## Category: Hunter
+## IconTexture: Interface\AddOns\BeastCommander\media\icon
+## SavedVariables: BeastCommanderDB
+## OptionalDeps: ClassAct, SidePane
+## AddonCompartmentFunc: BeastCommander_OnAddonCompartmentClick
+
+# New files listed here (and new or replaced textures) need a full game restart, not just /reload.
+
+Core.lua
+Look.lua
+Ring.lua
+Options.lua
+Flyout.lua
+TrainingData.lua
+Training.lua

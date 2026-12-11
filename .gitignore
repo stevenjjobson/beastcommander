@@ -1,0 +1,12 @@
+# Pixabay sound files: the originals and the trial cuts stay local
+# (Pixabay's licence doesn't allow sharing them as plain sound files).
+tools/sounds/source/
+tools/sounds/candidates/
+
+# Python and editor clutter
+__pycache__/
+*.pyc
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
