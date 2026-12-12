@@ -7,7 +7,7 @@
 --   r        each rank's { pet level, training points }; tp nil = not known yet
 -- The game shows level and cost only for ranks you know. For the others these numbers follow the published tables
 -- (Petopia Forever, wow-petopia.com/forever), and whatever Beast Training shows replaces them (saved in rankInfo).
--- Petopia lists 0 TP for Forever's new abilities (Dismember, Swipe, Web ...): left nil here until the game shows a cost.
+-- Forever's new abilities (Dismember, Swipe, Web ...) have no cost here: TamingData.lua (ns.RankFacts) gives it.
 local _, ns = ...
 
 local ALL = "all"

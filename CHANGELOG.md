@@ -1,5 +1,125 @@
 # Beast Commander
 
+## 0.24.2
+
+- Choose your pet's four abilities on the ring: drag an ability from the pet spellbook onto an ability slice and it takes that place, on your pet's bar too (so its cooldown shows). Out of combat only: the game doesn't let the pet's bar change in combat.
+- Shift-drag an ability slice onto another to swap the two (out of combat).
+
+## 0.24.1
+
+- Dash always has its own slice when your pet knows it, on its bar or not, so its cooldown shows there. The four ability slices are for the pet's other abilities: when its bar holds Dash plus three others, the fourth comes from its spellbook (a cat's Prowl was left out). An ability that isn't on the pet's bar is cast by name; its cooldown can't show.
+
+## 0.24.0
+
+- Training panel: every rank of every ability now shows its level, cost and what it does, including ranks you haven't learned yet and Forever's new abilities (which cost 0 TP).
+- Training panel: "Learn rank N by taming" lists the beasts that teach the selected rank, with their level and zone, nearest your level first. Beasts you tamed yourself come first, with a map pin. Hover the heading for the full list.
+- Ability and beast data from Petopia Forever (wow-petopia.com/forever).
+- New file: restart the game fully after updating (a /reload isn't enough).
+
+## 0.23.4
+
+- Training panel: ranks you know now come from the game itself, not from your pet's ranks in Beast Training's list. A new pet's rank was being recorded as learned by you, so "Learning" never showed; wrongly recorded ranks are dropped.
+
+## 0.23.3
+
+- Training panel: a rank your new pet has but you haven't learned yet now says "Learning" (gold) in the rank table, "Learning rank N" in the list, and "You learn it when <pet> uses it" above the table, instead of "Pet has it" on one side and "Tame to learn" on the other.
+- A rank that costs 0 TP (Growl) shows as teachable even when your pet has no training points, instead of "Needs 0 TP".
+- With no training points, the bar says they come as loyalty grows.
+
+## 0.23.2
+
+- Training panel: the rank table's costs now match the list beside it. A pet that already has a lower rank pays only the difference, and the panel had been saving those cut-price (or 0) costs as each rank's cost, then showing them for your next pet. Ranks on offer now show what this pet pays; others show the full cost. Costs saved by earlier versions are cleared once.
+
+## 0.23.1
+
+- Releasing your pet in combat now turns the portrait into the taming button, as it does out of combat. Beast Commander took the pet vanishing mid-fight for a death and offered Revive Pet.
+- In combat, with no pet out, a click on the portrait tries Call Pet, then Revive Pet, then Tame Beast (the clicks can't change until combat ends, so they cover all three), and right-click lays Freezing Trap.
+- The stable's record of your current pet only counts at a stable master, so a pet you just released isn't taken as still yours.
+- The portrait's tooltip with no pet out says "Click: Call Pet" (or Revive Pet).
+
+## 0.23.0
+
+- Pet debuffs: a small bar attached to the ring shows your pet's debuffs, with countdowns, stacks and a border coloured by type (magic, curse, disease, poison). Hover one for its tooltip. The button at the ring end folds it to a count. It hides while your pet has none.
+- Settings: "Debuff bar" places it every 45 degrees around the ring (top, top right, right ... top left) or turns it off. While Edit Mode or the settings are open it shows sample icons so you can see where it sits.
+- Pet buffs are listed on the portrait's tooltip, with time left. In combat the game hides their details, so the tooltip just counts them then.
+- New file: restart the game fully after updating (a /reload isn't enough).
+
+## 0.22.1
+
+- Training panel: the selected ability's lines are outlined in gold in Blizzard's Beast Training list whenever they're in view, and the panel says which lines they are ("Blizzard's list: 15, 34"). Blizzard's list can't be filtered by ability, so this shows you where to scroll.
+
+## 0.22.0
+
+- Training panel: uses Blizzard's own window frame (title bar, round pet portrait, inset), so it matches the Beast Training window beside it.
+- Training panel: the rank details are now on the left, next to Blizzard's window, and the ability list on the right. Your pet's model sits behind the details.
+
+## 0.21.3
+
+- Training panel: only your pet's own rank shows as "Pet has it" (green). Lower ranks now say whether you know them, instead of all showing as known once your pet has a higher one.
+
+## 0.21.2
+
+- Training panel: removed the All / Can teach / Missing tabs; the list shows every ability, one row more.
+
+## 0.21.1
+
+- Training panel: the same height as Blizzard's Beast Training window, and wider, with the ability list back on the left (a dot per rank, what you can do next, and All / Can teach / Missing). Click an ability there, or select a rank in Blizzard's list, to see its ranks on the right. Your pet's model sits behind that side.
+
+## 0.21.0
+
+- Training: Beast Commander's training window is now a panel docked beside Blizzard's Beast Training window. Blizzard's window teaches (Forever only lets Blizzard's own window teach reliably); the panel follows the ability you select there and shows every rank's level, cost and state, the training points you'd have left, and the beasts that teach it, over a view of your pet.
+- Beast Training no longer changes your trainer filters. If 0.20.8–0.20.11 left Blizzard's list showing only available lines, the "unavailable" filter is turned back on once.
+- Removed the Teach button and "Blizzard's window" button.
+
+## 0.20.11
+
+- Training window: reads Beast Training's lines only once every trainer filter has changed, so a rank on offer (like Bite 5) no longer shows as "You know it". After a /reload with the window open, your trainer filters go back to Blizzard's defaults instead of staying cut down.
+
+## 0.20.10
+
+- Training window: the first Beast Training after logging in or /reload makes Blizzard's hidden list tall too (0.20.9 missed that one), so Teach finds every rank.
+- Clearer wording: a rank you've learned that your pet doesn't have says "You know it" instead of "Known".
+
+## 0.20.9
+
+- Training window: Teach is one click again. Blizzard's hidden trainer list is made tall enough for every rank just before Beast Training opens, so each rank is there to teach.
+
+## 0.20.8
+
+- Training window: teaching is two clicks. "Select rank N" picks the rank in Blizzard's trainer (hidden behind the window), then the button turns into "Teach rank N · TP". Blizzard's hidden list is cut to the ranks you can teach right now, so each one is always there to pick; your own trainer filters come back when you close it.
+
+## 0.20.7
+
+- Training window: Teach selects the rank in Blizzard's trainer by clicking its own line, then teaches on the next click. If it still can't, the chat line says why.
+
+## 0.20.6
+
+- Training window: after you teach, it updates by itself (the rank shows as known, your training points go down, and Teach moves on).
+
+## 0.20.5
+
+- Training window: Teach tried pressing Blizzard's own Train button for you, since on Forever only it may teach. (It never managed to select the rank there; replaced by the panel in 0.21.0.)
+- If the game ever blocks one of Beast Commander's actions, a chat line says which.
+
+## 0.20.4
+
+- Training window: Teach picks the highest rank your pet has the training points for. A rank it can't pay for says "Needs 13 TP" instead of offering a Teach button that fails.
+- Click a rank in the rank table to teach that one instead (for a cheaper rank, say).
+
+## 0.20.3
+
+- Training window: the Teach button follows what Beast Training itself offers, so it now teaches the highest rank you can (for example Bite 5 straight from 3) instead of saying the next rank can't be taught.
+- `/beastcommander train` lists how the game reports your Bite lines, for bug reports.
+
+## 0.20.2
+
+- The training window now opens on WoW Forever, where Beast Training uses the trainer window rather than the old craft window. Teaching works from it too, and pet trainers in town still get Blizzard's window.
+
+## 0.20.1
+
+- The training window recognises Beast Training more reliably, and catches its own errors instead of failing silently.
+- If Beast Training opens without the training window, a chat line says what the game showed instead, to send to the author. `/beastcommander train` shows the same.
+
 ## 0.20.0
 
 - New training window. Beast Training (from the care menu or the spell) opens Beast Commander's own window instead of Blizzard's:

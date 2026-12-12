@@ -147,7 +147,7 @@ local MEND_SNIPPET = [[
 function Ring.NoneMacro(both)
     if Ring:Released() then return "/cast " .. SpellName("tame") end
     local call, revive = "/cast " .. SpellName("call"), "/cast " .. SpellName("revive")
-    if both then return call .. "\n" .. revive end
+    if both then return call .. "\n" .. revive .. "\n/cast " .. SpellName("tame") end
     return (ns.db and ns.db.petDead) and revive or call
 end
 
@@ -272,6 +272,14 @@ local function BuildSegment(self, s)
     b:HookScript("OnEnter", function() s.hl:Show(); Ring.hover = s; Ring:Tooltip(s, b) end)
     b:HookScript("OnLeave", function() s.hl:Hide(); Ring.hover = nil; GameTooltip:Hide() end)
     s.button = b
+    if s.kind == "ability" then
+        -- drop a pet ability (dragged from the pet's spellbook or bar) here to put it on this slice
+        b:HookScript("OnReceiveDrag", function() Ring:DropAbility(s) end)
+        -- shift-drag a slice onto another to swap the two
+        b:RegisterForDrag("LeftButton")
+        b:HookScript("OnDragStart", function() Ring:DragAbility(s) end)
+        b:HookScript("OnDragStop", function() Ring:DragEnded() end)
+    end
 
     if s.kind == "stance" or s.kind == "move" then
         -- The cycling button stays, hidden: it still keeps which mode is current ("pc-index") for the
@@ -625,7 +633,10 @@ function Ring:Init()
 
     ns.On("PET_BAR_UPDATE", function() Ring:Reread() end)
     -- Released your pet: the portrait turns to taming a new one.
-    local function Abandoned() C_Timer.After(0.3, function() Ring:SetReleased() end) end
+    local function Abandoned()
+        Ring.dismissedAt = GetTime()      -- (gone mid-fight because you released it, not dead)
+        C_Timer.After(0.3, function() Ring:SetReleased() end)
+    end
     if C_PetInfo and C_PetInfo.PetAbandon then hooksecurefunc(C_PetInfo, "PetAbandon", Abandoned) end
     if rawget(_G, "PetAbandon") then hooksecurefunc("PetAbandon", Abandoned) end
     ns.On("PLAYER_TARGET_CHANGED", function()
@@ -856,11 +867,24 @@ function Ring:ReadState()
     local slots = ReadPetBar()
     local byToken = {}
     local abilities = {}
+    local dashName = SpellName("dash")
+    self.dashBar = nil
     for _, s in ipairs(slots) do
         if s.isToken and s.name then
             byToken[s.name] = s
+        elseif s.name == dashName then
+            self.dashBar = s                 -- (Dash has a slice of its own)
         elseif s.name and #abilities < 4 then
             abilities[#abilities + 1] = s
+        end
+    end
+    -- A pet can know more than its bar holds: fill the slices from its spellbook (active abilities only).
+    if #abilities < 4 then
+        for _, b in ipairs(self:PetBookAbilities()) do
+            if #abilities >= 4 then break end
+            local dup = b.name == dashName
+            for _, a in ipairs(abilities) do if a.name == b.name then dup = true end end
+            if not dup then abilities[#abilities + 1] = b end
         end
     end
     local function list(defs)
@@ -889,10 +913,108 @@ function Ring:ReadState()
     self.abilities = abilities
 end
 
+-- The pet's active (not passive) abilities from its spellbook, in spellbook order: { name, texture, spellID,
+-- autoAllowed, autoOn } with no pet bar slot (they're cast by name).
+function Ring:PetBookAbilities()
+    local out = {}
+    local book = C_SpellBook
+    local bank = Enum and Enum.SpellBookSpellBank and Enum.SpellBookSpellBank.Pet
+    if not (book and book.HasPetSpells and bank) then return out end
+    local okc, count = pcall(book.HasPetSpells)
+    local n = okc and ns.Readable(count) or 0
+    for i = 1, (type(n) == "number" and n or 0) do
+        local name, icon, id, passive
+        if book.GetSpellBookItemInfo then
+            local ok, info = pcall(book.GetSpellBookItemInfo, i, bank)
+            if ok and type(info) == "table" then
+                name, icon, id, passive = ns.Readable(info.name), info.iconID, ns.Readable(info.spellID or info.actionID),
+                    ns.Readable(info.isPassive)
+            end
+        end
+        if not name and book.GetSpellBookItemName then
+            local ok, nm = pcall(book.GetSpellBookItemName, i, bank)
+            name = ok and ns.Readable(nm) or nil
+        end
+        if passive == nil and book.IsSpellBookItemPassive then
+            local ok, pv = pcall(book.IsSpellBookItemPassive, i, bank)
+            passive = ok and ns.Readable(pv) or nil
+        end
+        if type(name) == "string" and passive ~= true then
+            local a = { name = name, texture = icon, spellID = id, offBar = true }
+            if id and C_Spell and C_Spell.GetSpellAutoCast then
+                local ok, allowed, on = pcall(C_Spell.GetSpellAutoCast, id)
+                if ok then a.autoAllowed, a.autoOn = ns.Readable(allowed), ns.Readable(on) end
+            end
+            if not a.texture and id and C_Spell and C_Spell.GetSpellTexture then
+                a.texture = C_Spell.GetSpellTexture(id)
+            end
+            out[#out + 1] = a
+        end
+    end
+    return out
+end
+
+-- A pet ability was dropped on an ability slice: put it on the pet's bar in the slot that slice shows (an
+-- ability from the spellbook shows in no slot: then Dash's slot, which has its own slice, or a free one).
+-- The game only lets the pet's bar change out of combat.
+function Ring:DropAbility(s)
+    if not (GetCursorInfo and PickupPetAction) or GetCursorInfo() ~= "petaction" then return end
+    if InCombatLockdown() then
+        ns.Print("You can't change your pet's abilities in combat.")
+        return
+    end
+    local a = self.abilities and self.abilities[s.n]
+    local slot = a and a.slot
+    if not slot then
+        local used = {}
+        for _, x in ipairs(ReadPetBar()) do used[x.slot] = x end
+        for i = 4, 7 do
+            if not used[i] then slot = i break end
+        end
+        slot = slot or (self.dashBar and self.dashBar.slot)
+    end
+    if not slot then
+        ns.Print("No free place on your pet's bar for that ability.")
+        return
+    end
+    PickupPetAction(slot)       -- (puts the dragged ability in the slot; the one it replaces comes to the cursor)
+    -- shift-dragged from another slice: the one it replaced goes to that slice's place (a swap)
+    local from = self.dragFrom
+    self.dragFrom = nil
+    if from and from ~= slot and GetCursorInfo() == "petaction" then PickupPetAction(from) end
+    if GetCursorInfo() == "petaction" then ClearCursor() end
+    self:Reread()
+end
+
+-- Shift-drag started on an ability slice: lift its ability off the pet's bar (out of combat).
+function Ring:DragAbility(s)
+    if not IsShiftKeyDown() or InCombatLockdown() or not PickupPetAction then return end
+    local a = self.abilities and self.abilities[s.n]
+    if not (a and a.slot) then return end
+    self.dragFrom = a.slot
+    PickupPetAction(a.slot)
+end
+
+-- The drag ended. Dropped somewhere other than a slice: put the ability back where it was.
+function Ring:DragEnded()
+    C_Timer.After(0, function()
+        local from = Ring.dragFrom
+        Ring.dragFrom = nil
+        if from and not InCombatLockdown() and GetCursorInfo() == "petaction" then
+            local used = false
+            for _, x in ipairs(ReadPetBar()) do if x.slot == from then used = true end end
+            if not used then PickupPetAction(from) end
+            if GetCursorInfo() == "petaction" then ClearCursor() end
+            Ring:Reread()
+        end
+    end)
+end
+
 -- Does the pet know Dash? Its pet bar first, then its spellbook (a pet can know more than the four
 -- abilities on its bar). Out of combat; the answer is kept for the tooltips.
 function Ring:PetKnowsDash()
     if not UnitExists("pet") then return false end
+    if self.dashBar then return true end
     local name = SpellName("dash")
     for _, a in ipairs(self.abilities or {}) do
         if a.name == name then return true end
@@ -911,10 +1033,7 @@ end
 
 -- Dash's pet bar slot, if it's on the bar (for its cooldown in the tooltip).
 function Ring:DashOnBar()
-    local name = SpellName("dash")
-    for _, a in ipairs(self.abilities or {}) do
-        if a.name == name then return a end
-    end
+    return self.dashBar
 end
 
 -- The pet bar may have changed: read it now, and again shortly after (it can settle a moment later,
@@ -938,8 +1057,9 @@ function Ring:SetupActions()
         -- Dash: its own slice, or right-click on the movement slice when it's on the pet's bar
         self.knowsDash = self:PetKnowsDash()
         local dash = self.knowsDash and ("/cast " .. SpellName("dash")) or nil
-        -- Dash's own slice when it isn't on the bar; then the movement slice's right-click toggles again.
-        local own = self:LayoutDash(self.knowsDash and not self:DashOnBar())
+        -- Dash has its own slice whenever the pet knows it (its cooldown shows there), on the bar or not; the
+        -- four ability slices are for its other abilities (Ring:ReadState).
+        local own = self:LayoutDash(self.knowsDash)
         for _, s in ipairs(SEGMENTS) do
             if s.kind == "move" then
                 for _, m in ipairs(s.modes or {}) do m.button:SetAttribute("pc-dash", (not own) and dash or nil) end
@@ -960,8 +1080,10 @@ function Ring:SetupActions()
                 if not b:GetAttribute("pc-index") then b:SetAttribute("pc-index", 1) end
             elseif s.kind == "ability" then
                 local a = self.abilities[s.n]
-                b:SetAttribute("*type1", a and "pet" or nil)
+                -- on the pet bar: its slot; otherwise (from the spellbook) by name
+                b:SetAttribute("*type1", a and (a.slot and "pet" or "macro") or nil)
                 b:SetAttribute("*action1", a and a.slot or nil)
+                b:SetAttribute("*macrotext1", (a and not a.slot) and ("/cast " .. a.name) or nil)
                 local toggle = a and a.autoAllowed and a.name
                 b:SetAttribute("*type2", toggle and "macro" or nil)
                 b:SetAttribute("*macrotext2", toggle and ("/petautocasttoggle " .. a.name) or nil)
@@ -1025,7 +1147,7 @@ function Ring:UpdateNoneMacro(both)
         end
         local cb = self.centre and self.centre.button
         if cb then
-            local trap = self:Released() and ("/cast " .. SpellName("trap")) or ""
+            local trap = (both or self:Released()) and ("/cast " .. SpellName("trap")) or ""
             cb:SetAttribute("pc-none2", trap)
             if cb:GetAttribute("state-petstate") == "none" then cb:SetAttribute("*macrotext2", trap) end
         end
@@ -1089,9 +1211,11 @@ function Ring:Released()
     end
     if C_StableInfo and C_StableInfo.GetStablePetInfo then
         local ok, info = pcall(C_StableInfo.GetStablePetInfo, 1)
-        if ok and type(info) == "table" then
+        local atStable = C_StableInfo.IsAtStableMaster and ns.Readable(C_StableInfo.IsAtStableMaster())
+        -- (only at a stable master: elsewhere its current slot can still hold the pet you just released)
+        if ok and atStable and type(info) == "table" then
             ns.db.released[key] = nil
-        elseif ok and info == nil and C_StableInfo.IsAtStableMaster and ns.Readable(C_StableInfo.IsAtStableMaster()) then
+        elseif ok and atStable and info == nil then
             ns.db.released[key] = true
         end
     end
@@ -1101,6 +1225,7 @@ end
 function Ring:SetReleased()
     ns.db.released = ns.db.released or {}
     ns.db.released[CharKey()] = true
+    ns.db.petDead = false
     ns.db.portraits = ns.db.portraits or {}
     ns.db.portraits[CharKey()] = nil
     self.portraitDrawn = nil
@@ -1971,6 +2096,7 @@ function Ring:PetLines()
     if loyalty then GameTooltip:AddLine(loyalty, 0.8, 0.8, 0.8) end
     local diet = Look.Diet()
     if diet then GameTooltip:AddLine("Diet: " .. diet, 0.8, 0.8, 0.8, true) end
+    if ns.Auras and ns.Auras.BuffLines then ns.Auras:BuffLines() end
 end
 
 -- " (ready)" / " (12 sec)" for Dash when it's on the pet bar (its cooldown reads there); "" otherwise.
@@ -2021,15 +2147,31 @@ function Ring:Tooltip(s, b)
             Hint("Right-click", "Come back to me")
         elseif state == "dead" then
             Hint("Click", SpellName("revive"))
+        else
+            Hint("Click", ns.db.petDead and SpellName("revive") or SpellName("call"))
+            -- (in combat the clicks can't change, so they cover taming too)
+            if InCombatLockdown() then Hint("Right-click", SpellName("trap")) end
         end
         Hint("Shift-right-click", "Beast Commander settings")
     elseif s.kind == "ability" then
         local a = self.abilities and self.abilities[s.n]
-        if not a then GameTooltip:Hide() return end
-        GameTooltip:SetPetAction(a.slot)
+        if not a then
+            GameTooltip:SetText("Empty")
+            Hint("Drag a pet ability here", "from the pet spellbook")
+            GameTooltip:Show()
+            return
+        end
+        if a.slot then
+            GameTooltip:SetPetAction(a.slot)
+        elseif not (a.spellID and pcall(GameTooltip.SetSpellByID, GameTooltip, a.spellID)) then
+            GameTooltip:SetText(a.name)
+        end
+        if a.offBar then GameTooltip:AddLine("Not on your pet's bar: its cooldown doesn't show here.", 0.6, 0.6, 0.6, true) end
         self:AbilityLines(s, a)
         Hint("Click", "Use")
         if a.autoAllowed then Hint("Right-click", "Autocast " .. (a.autoOn and "off" or "on")) end
+        if a.slot then Hint("Shift-drag", "swap with another slice") end
+        Hint("Drag a pet ability here", "swap it in (from the pet spellbook)")
     elseif s.kind == "stance" or s.kind == "move" then
         local list = s.kind == "stance" and self.stances or self.moves
         local i = s.button:GetAttribute("pc-index") or 1

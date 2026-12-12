@@ -2,7 +2,7 @@
 
 usage: python -I tools/build_release.py [out_dir]     (out_dir defaults to ../release/BeastCommander)
 
-Leaves out what only matters for development: tools/, preview.png, .pkgmeta and Python caches.
+Leaves out what only matters for development: tools/, preview.png, git files, README.md, .pkgmeta and Python caches.
 """
 import re
 import sys
@@ -12,7 +12,7 @@ from pathlib import Path
 ADDON = Path(__file__).resolve().parent.parent
 NAME = ADDON.name
 SKIP_DIRS = {"tools", "__pycache__", ".git"}
-SKIP_FILES = {"preview.png", ".pkgmeta", ".gitignore"}
+SKIP_FILES = {"preview.png", ".pkgmeta", ".gitignore", ".gitattributes", "README.md", "Pet Abilities.txt"}
 
 
 def version():

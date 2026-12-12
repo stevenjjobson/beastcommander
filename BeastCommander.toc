@@ -1,7 +1,7 @@
 ## Interface: 16001
 ## Title: Beast Commander
 ## Notes: A round hunter pet bar: portrait, health, focus and happiness rings, with your pet's abilities, stance, movement and Mend Pet around it. /beastcommander
-## Version: 0.20.0
+## Version: 0.24.2
 ## Category: Hunter
 ## IconTexture: Interface\AddOns\BeastCommander\media\icon
 ## SavedVariables: BeastCommanderDB
@@ -15,5 +15,7 @@ Look.lua
 Ring.lua
 Options.lua
 Flyout.lua
+Auras.lua
 TrainingData.lua
+TamingData.lua
 Training.lua

@@ -1,6 +1,6 @@
 # Beast Commander
 
-A round hunter pet bar for **World of Warcraft: Forever**. Your pet's portrait sits in the middle with health, focus and happiness rings, surrounded by its abilities, stance, movement and Mend Pet. It also has a care menu (feed, Beast Training, dismiss, revive) and its own training window that shows every rank of your pet's abilities and where to learn the ones you're missing.
+A round hunter pet bar for **World of Warcraft: Forever**. Your pet's portrait sits in the middle with health, focus and happiness rings, surrounded by its abilities, stance, movement and Mend Pet. It also has a care menu (feed, Beast Training, dismiss, revive) and a training panel beside Beast Training that shows every rank of your pet's abilities and where to learn the ones you're missing.
 
 - Download: CurseForge (search "Beast Commander")
 - Changes: [CHANGELOG.md](CHANGELOG.md)
@@ -13,4 +13,4 @@ A round hunter pet bar for **World of Warcraft: Forever**. Your pet's portrait s
 ## Credits
 
 - Pet sounds: see [media/sounds/CREDITS.txt](media/sounds/CREDITS.txt).
-- Rank levels and costs for pet abilities you haven't learned yet follow [Petopia Forever](https://www.wow-petopia.com/forever/).
+- Pet ability ranks (level, cost, effect) and the beasts that teach them: [Petopia Forever](https://www.wow-petopia.com/forever/). `TamingData.lua` is built from `Pet Abilities.txt` by `tools/make_taming_data.py`.

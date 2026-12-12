@@ -1,7 +1,7 @@
 -- The bottom button's fly-out: right-click Mend / Revive / Call Pet for a short arc of buttons beside it.
 --   Feed Pet        click: feed the chosen food (out of combat only, as the game allows);
 --                   right-click: choose the food (Auto, or one from your bags the pet eats)
---   Beast Training  opens the training window
+--   Beast Training  opens Beast Training, with Beast Commander's panel beside it
 --   Dismiss Pet
 --   Revive Pet
 -- The fly-out and its buttons are secure, so it opens, closes and casts in combat too. It closes after a

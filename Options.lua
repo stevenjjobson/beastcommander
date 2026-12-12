@@ -231,14 +231,15 @@ local function BuildControls(parent)
         "With the Lone Wolf talent and no pet out, the ring hides. Tick to keep the portrait (Call Pet) "
             .. "showing anyway. Without Lone Wolf this does nothing.")
 
-    Checkbox(parent, -112, "Use Beast Commander's training window",
+    Checkbox(parent, -112, "Show Beast Commander's training panel",
         function() return ns.db.ownTraining ~= false end,
         function(on)
             ns.db.ownTraining = on
             Refresh()
         end,
-        "Beast Training opens Beast Commander's window: every rank of your pet's abilities, what each costs, "
-            .. "and where to tame the ones you're missing. Untick to use Blizzard's window.")
+        "Beside Blizzard's Beast Training window, a panel for the ability you select: every rank with its level "
+            .. "and cost, which ones your pet has, the training points left after, and where to tame the ones you're "
+            .. "missing. Untick to leave Blizzard's window on its own.")
 
     Dropdown(parent, -148, "Background", ns.Look.BackgroundChoices,
         function() return ns.Look.BackgroundSetting() end,
@@ -252,11 +253,19 @@ local function BuildControls(parent)
         function() return math.floor(ns.db.scale * 100 + 0.5) end,
         function(v) ns.db.scale = v / 100; ns.Ring:ApplyPosition(); Refresh() end, "%d%%")
 
+    Dropdown(parent, -246, "Debuff bar", function() return ns.Auras.Spots end,
+        function() return ns.db.debuffBar end,
+        function(v)
+            ns.db.debuffBar = v
+            ns.Auras:Update()
+            Refresh()
+        end)
+
     local reset = Button(parent, "Reset position", 120, function()
         for i = 1, 4 do ns.db.point[i] = ns.defaults.point[i] end
         ns.Ring:ApplyPosition()
     end)
-    reset:SetPoint("TOPLEFT", 140, -246)
+    reset:SetPoint("TOPLEFT", 140, -280)
 end
 
 -------------------------------------------------------------------------------
@@ -264,7 +273,7 @@ end
 -------------------------------------------------------------------------------
 local function Build()
     win = CreateFrame("Frame", "BeastCommanderOptions", UIParent, "BackdropTemplate")
-    win:SetSize(340, 328)
+    win:SetSize(340, 362)
     win:SetPoint("CENTER")
     win:SetFrameStrata("FULLSCREEN_DIALOG")
     win:SetClampedToScreen(true)
@@ -341,7 +350,7 @@ function Options.RegisterSettings()
     about:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -8)
     local content = CreateFrame("Frame", nil, panel)
     content:SetPoint("TOPLEFT", 4, -70)
-    content:SetSize(400, 292)
+    content:SetSize(400, 326)
     BuildControls(content)
     panel:SetScript("OnShow", Refresh)
     local category = Settings.RegisterCanvasLayoutCategory(panel, "Beast Commander")

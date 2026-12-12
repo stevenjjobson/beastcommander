@@ -48,9 +48,12 @@ ns.defaults = {
     released = {},         -- characters with no pet at all (released it): the portrait tames a new one
     portraits = {},        -- each character's current pet model, for its portrait while it isn't out
     learned = {},          -- pet ability cooldowns seen in play, by spell ID (0 = none of its own)
-    ownTraining = true,    -- Beast Commander's training window instead of Blizzard's Beast Training (Training.lua)
+    debuffBar = 45,        -- where the pet debuff bar sits on the ring: degrees clockwise from the top, or "off" (Auras.lua)
+    debuffsCollapsed = false, -- the debuff bar folded to a count
+    ownTraining = true,    -- Beast Commander's panel beside Blizzard's Beast Training window (Training.lua)
     known = {},            -- each character's pet ability ranks: [character][ability] = { [rank] = true }
     rankInfo = {},         -- what Beast Training showed for each rank: [ability][rank] = { lv, tp, desc }
+    serviceSpells = {},    -- Beast Training lines' spells worked out from level: [spellID] = { ability, rank }
     teachers = {},         -- beasts tamed, by the ranks they knew: [ability][rank] = { { n, l, z, m, x, y }, ... }
 }
 
@@ -166,6 +169,14 @@ ns.On("ADDON_LOADED", function(_, name)
         saved.fill, saved.tint = nil, 0
     end
     ns.db = CopyDefaults(ns.defaults, saved)
+    -- 0.23.1 and before saved each pet's own training cost as a rank's cost; drop those once (the table and
+    -- the trainer have the real ones)
+    if not saved.rankCostsFixed then
+        for _, ranks in pairs(ns.db.rankInfo or {}) do
+            for _, info in pairs(ranks) do info.tp = nil end
+        end
+        saved.rankCostsFixed = true
+    end
 end)
 
 ns.On("PLAYER_LOGIN", function()
