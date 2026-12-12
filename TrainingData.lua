@@ -54,7 +54,7 @@ ns.PetAbilities = {
       r = { { 8, 10 }, { 24, 15 }, { 40, 20 }, { 56, 25 } } },
     { name = "Shell Shield", teach = { 26065 }, fam = { "Turtle" },
       r = { { 20, 15 } } },
-    { name = "Sonic Blast", fam = { "Bat" },  -- (no Beast Training spell in the client data we have)
+    { name = "Sonic Blast", teach = { 1264483, 1264484, 1264486, 1264487, 1264488 }, fam = { "Bat" },
       r = { { 12 }, { 24 }, { 36 }, { 48 }, { 60 } } },
     { name = "Swipe", teach = { 1264727, 1264729, 1264730, 1264731, 1264732 }, fam = { "Bear" },
       r = { { 12 }, { 24 }, { 36 }, { 48 }, { 60 } } },

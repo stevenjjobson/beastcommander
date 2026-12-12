@@ -7,23 +7,26 @@
 -- rank (recorded when you tame them) with a map pin. On Forever, Beast Training is the class trainer window as
 -- a pet trainer (C_Trainer.GetTrainerType() == Pet, no trainer NPC); the old craft window (CRAFT_SHOW) is
 -- handled too. Untick "Show Beast Commander's training panel" in the settings to leave Blizzard's alone.
-local _, ns = ...
+local ADDON, ns = ...
 
 local Training = {}
 ns.RegisterModule("Training", Training)
 
 local BEAST_TRAINING = 5149
 local TAME_BEAST = 1515
-local PETOPIA = "https://www.wow-petopia.com/forever/abilities.php"
 local WHITE = "Interface\\Buttons\\WHITE8x8"
 local QUESTION = 134400
+local PETOPIA_URL = "https://www.wow-petopia.com/forever/"
 
-local W, H = 600, 424                -- (the height follows Blizzard's window)
-local LIST_W = 236
+local W, H = 800, 424                -- (the height follows Blizzard's window)
+local LIST_W = 260
 local ROW_H = 24
-local ROWS = 13
+local ROWS = 14  -- (the list's inset: 424 - 24 - 26 high, less padding and the tabs: 14 rows)
+local RANK_TOP = -50                  -- where the rank table starts in the details pane
+local TAB_H = 22                     -- the Known / Unknown / Both tabs over the list
 local RANK_ROWS = 10
-local TEACHER_ROWS = 2
+local TEACHER_ROWS = 14  -- (rows made; as many show as fit under the rank table)
+local TEACHER_H = 17
 local MAX_TEACHERS = 12            -- beasts kept per ability rank
 
 local GOLD = { 1, 0.82, 0 }
@@ -453,6 +456,16 @@ end
 -- Beast Training offers that the pet has the points for (a pet can skip ranks); offered ranks it can't pay for
 -- say what they need.
 local function Status(e, level, free)
+    if e.cannot then
+        -- the families that can learn it: "Bat", "Bear, Cat +5"
+        local fam = e.a and e.a.fam
+        if type(fam) ~= "table" or #fam == 0 then return "Other families", COLORS.wait end
+        -- up to four in full (the list wraps them onto two lines), else three and how many more
+        local shown = #fam <= 4 and #fam or 3
+        local text = table.concat(fam, ", ", 1, shown)
+        if #fam > shown then text = text .. " +" .. (#fam - shown) end
+        return text, COLORS.wait
+    end
     -- your pet has a rank you don't know yet: you learn it when the pet uses it (that comes first)
     if e.pet > 0 and not Knows(e.en, e.pet) and not e.trainer then
         return "Learning rank " .. e.pet, COLORS.learn
@@ -498,8 +511,10 @@ local function Model()
     local book = PetBook()
     local seen = {}
     for _, a in ipairs(ns.PetAbilities) do
-        if craft[a.name] or book[a.name] or (family and FamilyHas(a, family)) then
+        do
             local e = Entry(a.name)
+            e.cannot = family and not (craft[a.name] or book[a.name] or FamilyHas(a, family)) or false
+            e.family = family
             if book[a.name] and book[a.name] > e.pet then e.pet = book[a.name] end
             e.petHas = book[a.name] ~= nil or e.pet > 0 or unranked[a.name]
             if not e.petHas then
@@ -523,10 +538,11 @@ local function Model()
     for name in pairs(extra) do
         if not seen[name] then list[#list + 1] = Entry(name) end
     end
-    -- family abilities first, then the trainer's; each in the table's order
+    -- what this pet can learn first (its family's, then the trainer's), then the rest; each in the table's order
     local order = {}
     for i, a in ipairs(ns.PetAbilities) do order[a.name] = i end
     table.sort(list, function(x, y)
+        if (x.cannot and 1 or 0) ~= (y.cannot and 1 or 0) then return not x.cannot end
         if (x.trainer and 1 or 0) ~= (y.trainer and 1 or 0) then return not x.trainer end
         return (order[x.en] or 999) < (order[y.en] or 999)
     end)
@@ -572,6 +588,13 @@ local function ShowTip(owner, title, line)
     GameTooltip:Show()
 end
 
+-- A position's x and y: the game gives a vector with GetXY, or (as the map pin's) a plain { x, y } table.
+local function XY(v)
+    if type(v) ~= "table" then return end
+    if type(v.GetXY) == "function" then return v:GetXY() end
+    return v.x, v.y
+end
+
 -- Map pin on a beast's spot.
 local function Pin(b)
     if not (b.m and b.x and b.y and C_Map and C_Map.SetUserWaypoint and UiMapPoint) then return end
@@ -584,39 +607,175 @@ local function Pin(b)
         Call(C_SuperTrack.SetSuperTrackedUserWaypoint, true)
     end
     ns.Print(("Map pin: %s, %s %.1f, %.1f"):format(b.n, b.z or "", b.x * 100, b.y * 100))
+    return true
 end
 
--- The Petopia link, in a box to copy from (the game can't open web pages).
-local linkBox
-local function ShowLink(e)
-    if not linkBox then
-        linkBox = CreateFrame("Frame", nil, win, "BackdropTemplate")
-        linkBox:SetSize(W - 24, 54)
-        linkBox:SetPoint("BOTTOM", 0, 36)
-        linkBox:SetFrameLevel(win:GetFrameLevel() + 20)
-        linkBox:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
-        linkBox:SetBackdropColor(0.05, 0.05, 0.06, 0.98)
-        linkBox:SetBackdropBorderColor(GOLD[1], GOLD[2], GOLD[3], 0.6)
-        local hint = Text(linkBox, "GameFontNormalSmall")
-        hint:SetPoint("TOPLEFT", 10, -7)
-        hint:SetText("Ctrl+C to copy, then paste it in your browser. Esc closes this.")
-        local eb = CreateFrame("EditBox", nil, linkBox, "InputBoxTemplate")
-        eb:SetSize(W - 54, 20)
-        eb:SetPoint("BOTTOMLEFT", 14, 8)
-        eb:SetAutoFocus(true)
-        eb:SetScript("OnEscapePressed", function() linkBox:Hide() end)
-        eb:SetScript("OnEditFocusLost", function() linkBox:Hide() end)
-        eb:SetScript("OnTextChanged", function(self, user)
-            if user then self:SetText(self.url); self:HighlightText() end
-        end)
-        linkBox.eb = eb
+-- Whether the map pin is on this spot now.
+local function IsPinned(b)
+    if not (b and b.m and b.x and C_Map and C_Map.HasUserWaypoint and C_Map.GetUserWaypoint) then return false end
+    if not Call(C_Map.HasUserWaypoint) then return false end
+    local point = Call(C_Map.GetUserWaypoint)
+    if not (point and point.uiMapID == b.m and point.position) then return false end
+    local x, y = XY(point.position)
+    return math.abs(x - b.x) < 0.002 and math.abs(y - b.y) < 0.002
+end
+
+-- The world map, open at a map.
+local function OpenMapAt(mapID)
+    if InCombatLockdown() then
+        ns.Print("The map pin is set; the map opens out of combat.")
+        return
     end
-    local anchor = e.en:lower():gsub("[%s']", "")
-    linkBox.eb.url = PETOPIA .. "#" .. anchor
-    linkBox:Show()
-    linkBox.eb:SetText(linkBox.eb.url)
-    linkBox.eb:SetFocus()
-    linkBox.eb:HighlightText()
+    local wm = WorldMapFrame
+    if not wm then
+        if C_Map and C_Map.OpenWorldMap then pcall(C_Map.OpenWorldMap, mapID) end
+        return
+    end
+    if not wm:IsShown() then
+        local maximized = wm.IsMaximized and wm:IsMaximized()
+        if maximized then
+            -- full screen: the usual way (it covers Beast Training anyway)
+            if ToggleWorldMap then pcall(ToggleWorldMap) else pcall(ShowUIPanel, wm) end
+        else
+            -- the small map: shown as itself, not as a window the game lines up with others, so Beast Training
+            -- (and this panel) stay open beside it
+            wm:Show()
+        end
+    end
+    -- the map picks your zone as it opens: switch to the pin's a moment later
+    local function show()
+        if wm:IsShown() and wm.SetMapID then pcall(wm.SetMapID, wm, mapID) end
+    end
+    show()
+    C_Timer.After(0, show)
+    C_Timer.After(0.1, show)
+end
+
+-- A row's buttons: "Map" pins the spot and opens the map there (green once its spot is the pinned one: then it
+-- just opens the map); "Unpin" shows beside it while it's pinned.
+local function PaintPin(btn)
+    local pinned = IsPinned(btn.beast)
+    local fs = btn:GetFontString()
+    if fs then
+        if pinned then fs:SetTextColor(0.45, 0.85, 0.35) else fs:SetTextColor(1, 0.82, 0) end
+    end
+    if btn.unpin then btn.unpin:SetShown(pinned and btn:IsShown()) end
+end
+
+-- Where zones are, for ordering beasts by how far away they are: each zone's centre in world coordinates, by
+-- its name (Petopia's names: "Wailing Caverns (Dungeon)" is the map "Wailing Caverns"). Built once.
+local zoneAt
+local function WorldPos(mapID, x, y)
+    if not (C_Map and C_Map.GetWorldPosFromMapPos and CreateVector2D) then return end
+    local ok, cont, pos = pcall(C_Map.GetWorldPosFromMapPos, mapID, CreateVector2D(x or 0.5, y or 0.5))
+    if ok and cont and pos then
+        local px, py = XY(pos)
+        if R(px) and R(py) then return { c = cont, x = px, y = py } end
+    end
+end
+local function ZonePlaces()
+    if zoneAt then return zoneAt end
+    zoneAt = {}
+    if not (C_Map and C_Map.GetMapChildrenInfo and C_Map.GetBestMapForUnit) then return zoneAt end
+    -- the top of the map tree (the cosmic map), from where you are
+    local top = C_Map.GetBestMapForUnit("player")
+    local info = top and C_Map.GetMapInfo(top)
+    while info and info.parentMapID and info.parentMapID > 0 do
+        top = info.parentMapID
+        info = C_Map.GetMapInfo(top)
+    end
+    local ok, all = pcall(C_Map.GetMapChildrenInfo, top or 946, nil, true)
+    if not (ok and all) then return zoneAt end
+    for _, m in ipairs(all) do
+        if m.name and not zoneAt[m.name] then
+            local at = WorldPos(m.mapID)
+            if not at and m.parentMapID then at = WorldPos(m.parentMapID) end   -- (a dungeon: its zone)
+            if at then
+                at.map = m.mapID
+                zoneAt[m.name] = at
+            end
+        end
+    end
+    return zoneAt
+end
+
+-- Pet trainers, from QuestieDB when it's installed (its public interface for other addons; nothing is copied
+-- into Beast Commander). The ids are the pet trainers Questie lists for Forever, the last three Forever's own.
+local PET_TRAINERS = { 543, 2878, 2879, 3306, 3545, 3620, 3622, 3624, 3688, 3698, 4320, 10086, 10088, 10089, 10090,
+    3702, 254411, 258930 }
+local questie, trainers
+local function QuestieNpc()
+    if questie == nil then
+        questie = false
+        local get = rawget(_G, "GetLibQuestieDB")
+        if type(get) == "function" then
+            local ok, lib = pcall(get, 6, ADDON)
+            if ok and type(lib) == "table" and lib.Npc then questie = lib.Npc end
+        end
+    end
+    return questie or nil
+end
+
+-- The pet trainers who serve your faction: { n, f (faction), l (level), z (zone), m, x, y }. nil without QuestieDB.
+local function PetTrainers()
+    local npc = QuestieNpc()
+    if not npc then return nil end
+    if trainers then return trainers end
+    trainers = {}
+    local mine = (UnitFactionGroup("player") or ""):sub(1, 1)       -- "A" or "H"
+    local places = ZonePlaces()
+    local function field(name, id)
+        local fn = npc[name]
+        if type(fn) ~= "function" then return end
+        local ok, v = pcall(fn, id)
+        if ok then return v end
+    end
+    for _, id in ipairs(PET_TRAINERS) do
+        local name = field("name", id)
+        local friendly = field("friendlyToFaction", id)
+        if name and (not friendly or mine == "" or tostring(friendly):find(mine, 1, true)) then
+            local lv = field("minLevel", id)
+            local faction = (friendly == "A" and "Alliance") or (friendly == "H" and "Horde") or "Both"
+            for area, spots in pairs(field("spawns", id) or {}) do
+                local info = C_Map and C_Map.GetAreaInfo and C_Map.GetAreaInfo(area)
+                local zone = type(info) == "table" and info.name or info
+                local spot = type(spots) == "table" and spots[1]
+                local at = type(zone) == "string" and places[zone]
+                local t = { n = name, f = faction, l = lv and tostring(lv) or "", z = zone or "?" }
+                if at and spot and spot[1] and spot[2] then
+                    t.m, t.x, t.y = at.map, spot[1] / 100, spot[2] / 100
+                end
+                trainers[#trainers + 1] = t
+            end
+        end
+    end
+    return trainers
+end
+
+-- How far a beast is from you (world units; another continent counts as very far, an unknown place furthest).
+local FAR, UNKNOWN = 1e6, 2e6
+local function Distance(me, b)
+    local best
+    local function try(at)
+        if not (me and at) then return end
+        local d = (at.c == me.c) and math.sqrt((at.x - me.x) ^ 2 + (at.y - me.y) ^ 2) or FAR
+        if not best or d < best then best = d end
+    end
+    if b.m and b.x then try(WorldPos(b.m, b.x, b.y)) end
+    local places = ZonePlaces()
+    for zone in (b.z or ""):gmatch("[^;]+") do
+        zone = zone:gsub("^%s+", ""):gsub("%s+$", ""):gsub("%s*%(%a+%)$", "")
+        try(places[zone])
+    end
+    return best or UNKNOWN
+end
+local function MyPlace()
+    local map = C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player")
+    if not map then return end
+    local pos = C_Map.GetPlayerMapPosition and C_Map.GetPlayerMapPosition(map, "player")
+    local x, y
+    if pos then x, y = XY(pos) end
+    return WorldPos(map, R(x), R(y))
 end
 
 -- Your pet's model behind the details pane, faded, with a dark veil over it so the text stays readable.
@@ -651,21 +810,33 @@ local function PaintModel()
 end
 
 local function BuildHeader(c)
+    -- the pet: its name, then level, family and loyalty
+    win.petName = Text(c, "GameFontNormal")
+    win.petName:SetPoint("TOPLEFT", 66, -28)
     win.sub = Text(c, "GameFontHighlightSmall")
-    win.sub:SetPoint("TOPLEFT", 66, -30)
+    win.sub:SetPoint("LEFT", win.petName, "RIGHT", 8, 0)
     Paint(win.sub, DIM)
 
-    local bar = CreateFrame("Frame", nil, c)
-    bar:SetPoint("TOPLEFT", 66, -45)
-    bar:SetSize(200, 8)
-    bar.bg = Tex(bar, "BACKGROUND", 0.17, 0.16, 0.15, 1)
-    bar.bg:SetAllPoints()
-    bar.used = Tex(bar, "ARTWORK", 0.79, 0.64, 0.29, 1)
-    bar.used:SetPoint("TOPLEFT")
-    bar.used:SetPoint("BOTTOMLEFT")
-    bar.prev = Tex(bar, "ARTWORK", 0.88, 0.44, 0.35, 1)
+    -- training points: a bar with the numbers on it; what teaching the selected rank would use shows in blue
+    local label = Text(c, "GameFontNormalSmall")
+    label:SetPoint("TOPLEFT", 66, -46)
+    label:SetText("Training points")
+    local bar = CreateFrame("Frame", nil, c, "BackdropTemplate")
+    bar:SetPoint("LEFT", label, "RIGHT", 8, 0)
+    bar:SetSize(210, 14)
+    bar:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
+    bar:SetBackdropColor(0.08, 0.08, 0.08, 0.9)
+    bar:SetBackdropBorderColor(GOLD[1], GOLD[2], GOLD[3], 0.45)
+    bar.used = Tex(bar, "ARTWORK", 0.62, 0.5, 0.22, 1)
+    bar.used:SetPoint("TOPLEFT", 1, -1)
+    bar.used:SetPoint("BOTTOMLEFT", 1, 1)
+    bar.prev = Tex(bar, "ARTWORK", COLORS.teach[1], COLORS.teach[2], COLORS.teach[3], 0.85)
     bar.prev:SetPoint("TOPLEFT", bar.used, "TOPRIGHT")
     bar.prev:SetPoint("BOTTOMLEFT", bar.used, "BOTTOMRIGHT")
+    bar.text = bar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    bar.text:SetPoint("CENTER", 0, 0)
+    local font = bar.text:GetFont()
+    if font then bar.text:SetFont(font, 10, "OUTLINE") end
     win.bar = bar
     win.points = Text(c, "GameFontHighlightSmall")
     win.points:SetPoint("LEFT", bar, "RIGHT", 8, 0)
@@ -678,39 +849,74 @@ function Training:PaintPoints()
     if not total or total <= 0 then
         bar.used:SetWidth(0.01)
         bar.prev:SetWidth(0.01)
-        win.points:SetText(total and "No training points yet: they come as loyalty grows" or "")
+        bar.text:SetText(total and "none yet" or "")
+        win.points:SetText(total and "They come as your pet's loyalty grows." or "")
+        Paint(win.points, DIM)
         return
     end
-    local w = bar:GetWidth()
-    local free = total - used
+    local w = bar:GetWidth() - 2
+    local free = math.max(0, total - used)
     local prev = math.min(previewTP, free)
     bar.used:SetWidth(math.max(0.01, w * math.min(1, used / total)))
     bar.prev:SetWidth(math.max(0.01, w * prev / total))
+    bar.text:SetText(("%d free · %d used · %d total"):format(free, used, total))
     if previewTP > 0 and previewTP <= free then
-        win.points:SetText(("%d of %d TP free after"):format(free - previewTP, total))
+        win.points:SetText(("Rank %d: %d TP, %d left"):format(selRank or 0, previewTP, free - previewTP))
+        Paint(win.points, COLORS.teach)
     else
-        win.points:SetText(("%d of %d TP free"):format(free, total))
+        win.points:SetText("")
     end
 end
 
 -- Right: every ability this pet can learn, with a dot per rank and what you can do next.
 local function BuildList(c)
-    local inset = win.Inset or win
-    local list = CreateFrame("Frame", nil, c)
-    list:SetPoint("TOPRIGHT", inset, "TOPRIGHT", -4, -4)
-    list:SetPoint("BOTTOMRIGHT", inset, "BOTTOMRIGHT", -4, 4)
-    list:SetWidth(LIST_W)
+    -- The list sits in an inset of its own (Blizzard's inset frame), from just under the title bar to the bottom
+    -- bar, on the frame's right; the frame's own inset (the details) ends beside it. Their edges match the
+    -- frame's: 6 from the right, 26 from the bottom (ButtonFrameTemplate's inset).
+    local okBox, box = pcall(CreateFrame, "Frame", nil, c, "InsetFrameTemplate")
+    if not okBox then
+        box = CreateFrame("Frame", nil, c)
+        Tex(box, "BACKGROUND", 0, 0, 0, 0.35):SetAllPoints()
+    end
+    box:SetPoint("TOPRIGHT", win, "TOPRIGHT", -6, -24)
+    box:SetPoint("BOTTOMRIGHT", win, "BOTTOMRIGHT", -6, 26)
+    box:SetWidth(LIST_W + 12)
+    win.listBox = box
+    if win.Inset then
+        local topLeft
+        for i = 1, win.Inset:GetNumPoints() do
+            local pt = { win.Inset:GetPoint(i) }
+            if pt[1] == "TOPLEFT" then topLeft = pt end
+        end
+        win.Inset:ClearAllPoints()
+        if topLeft then win.Inset:SetPoint(unpack(topLeft)) else win.Inset:SetPoint("TOPLEFT", 4, -60) end
+        win.Inset:SetPoint("BOTTOMRIGHT", box, "BOTTOMLEFT", -4, 0)
+    end
+    local list = CreateFrame("Frame", nil, box)
+    list:SetPoint("TOPLEFT", 6, -6)
+    list:SetPoint("BOTTOMRIGHT", -6, 6)
     win.list = list
-    local sep = Tex(c, "ARTWORK", GOLD[1], GOLD[2], GOLD[3], 0.25)
-    sep:SetWidth(1)
-    sep:SetPoint("TOPRIGHT", list, "TOPLEFT", -5, 0)
-    sep:SetPoint("BOTTOMRIGHT", list, "BOTTOMLEFT", -5, 0)
+
+    -- which abilities: ones you know (a rank of), ones you don't, or both
+    win.tabs = {}
+    local tabW = math.floor((LIST_W - 8) / 3)
+    for i, t in ipairs({ { "known", "Known" }, { "unknown", "Unknown" }, { "both", "Both" } }) do
+        local b = Button(list, t[2], tabW, function()
+            ns.db.trainFilter = t[1]
+            offset = 0
+            Refresh()
+        end)
+        b:SetHeight(18)
+        b:SetPoint("TOPLEFT", (i - 1) * (tabW + 4), 0)
+        b.key = t[1]
+        win.tabs[i] = b
+    end
 
     win.rows = {}
     for i = 1, ROWS do
         local row = CreateFrame("Button", nil, list)
         row:SetSize(LIST_W, ROW_H)
-        row:SetPoint("TOPLEFT", 0, -(i - 1) * ROW_H)
+        row:SetPoint("TOPLEFT", 0, -TAB_H - (i - 1) * ROW_H)
         row.sel = Tex(row, "BACKGROUND", GOLD[1], GOLD[2], GOLD[3], 0.18)
         row.sel:SetAllPoints()
         row:SetHighlightTexture(WHITE)
@@ -720,9 +926,13 @@ local function BuildList(c)
         row.icon:SetPoint("LEFT", 3, 0)
         row.name = Text(row, "GameFontHighlightSmall")
         row.name:SetPoint("TOPLEFT", row.icon, "TOPRIGHT", 6, 1)
-        row.status = Text(row, "GameFontHighlightSmall")
+        row.status = Text(row, "GameFontHighlightSmall", 128)
         row.status:SetPoint("RIGHT", -3, 0)
         row.status:SetJustifyH("RIGHT")
+        row.status:SetJustifyV("MIDDLE")
+        row.status:SetHeight(ROW_H)
+        row.status:SetWordWrap(true)            -- (a long list of families takes two lines)
+        row.status:SetMaxLines(2)
         row.pips = {}
         for k = 1, 10 do
             local t = Tex(row, "ARTWORK")
@@ -744,7 +954,7 @@ end
 local function BuildDetail(c)
     local d = CreateFrame("Frame", nil, c)
     d:SetPoint("TOPLEFT", win.Inset or win, "TOPLEFT", 10, -8)
-    d:SetPoint("BOTTOMRIGHT", win.list, "BOTTOMLEFT", -12, 0)
+    d:SetPoint("BOTTOMRIGHT", win.Inset or win.listBox, win.Inset and "BOTTOMRIGHT" or "BOTTOMLEFT", -8, 6)
     win.detail = d
     local dw = W - LIST_W - 46
 
@@ -759,16 +969,18 @@ local function BuildDetail(c)
     Paint(d.sub, DIM)
 
     d.desc = Text(d, "GameFontHighlightSmall", dw)
-    d.desc:SetPoint("TOPLEFT", 0, -36)
+    d.desc:SetPoint("TOPLEFT", d.name, "BOTTOMLEFT", 0, -3)
+    d.desc:SetWidth(dw - 40)
     d.desc:SetHeight(26)
     d.desc:SetJustifyV("TOP")
     d.desc:SetWordWrap(true)
 
     -- what the rank selected needs (teaching is Blizzard's Train button)
     d.status = Text(d, "GameFontHighlightSmall", dw)
-    d.status:SetPoint("TOPLEFT", 0, -66)
+    d.status:SetPoint("TOPLEFT", 0, -50)
+    d.status:Hide()      -- (the rank table and the training points bar say the same)
 
-    local top = -84
+    local top = RANK_TOP
     local cols = { { "Rank", 0 }, { "Pet level", 40 }, { "TP", 100 }, { "", 134 } }
     for _, col in ipairs(cols) do
         local fs = Text(d, "GameFontNormalSmall")
@@ -799,48 +1011,87 @@ local function BuildDetail(c)
     end
 
     local ttop = top - 13 - RANK_ROWS * 14 - 8
-    d.tHead = Text(d, "GameFontNormalSmall", dw - 150)
+    d.tHead = Text(d, "GameFontNormalSmall", dw)
     d.tHead:SetPoint("TOPLEFT", 0, ttop)
-    -- (hover the heading for every beast that teaches the rank)
-    d.tHit = CreateFrame("Frame", nil, d)
-    d.tHit:SetPoint("TOPLEFT", d.tHead, "TOPLEFT", 0, 2)
-    d.tHit:SetSize(dw - 150, 16)
-    d.tHit:EnableMouse(true)
-    d.tHit:SetScript("OnEnter", function(self)
-        if not (self.beasts and #self.beasts > 0) then return end
-        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-        GameTooltip:SetText(self.title or "Beasts", 1, 1, 1)
-        for i, b in ipairs(self.beasts) do
-            if i > 30 then
-                GameTooltip:AddLine(("… and %d more (Petopia lists them all)"):format(#self.beasts - 30), 0.6, 0.6, 0.6)
-                break
-            end
-            GameTooltip:AddDoubleLine(b.n .. (b.f and (" |cffa8a294(" .. b.f .. ")|r") or ""),
-                ("%s · %s"):format(b.l or "?", b.z or "?"), 1, 1, 1, 0.7, 0.7, 0.7)
-        end
-        GameTooltip:Show()
+
+    -- the beasts that teach the rank, as a grid; click a column heading to sort by it
+    local zoneW = dw - 286 - 102          -- (room for the Map and Unpin buttons)
+    d.tCols = {
+        { key = "n", title = "Beast", x = 0, w = 150 },
+        { key = "f", title = "Family", x = 154, w = 78 },
+        { key = "l", title = "Level", x = 234, w = 50 },
+        { key = "near", title = "Zone (nearest first)", x = 286, w = zoneW },
+    }
+    d.tHeader = CreateFrame("Frame", nil, d)
+    d.tHeader:SetSize(dw, 16)
+    d.tHeader:SetPoint("TOPLEFT", d.tHead, "BOTTOMLEFT", 0, -4)
+    Tex(d.tHeader, "BACKGROUND", 1, 1, 1, 0.07):SetAllPoints()
+    for _, col in ipairs(d.tCols) do
+        local h = CreateFrame("Button", nil, d.tHeader)
+        h:SetSize(col.w, 16)
+        h:SetPoint("LEFT", col.x, 0)
+        h.text = Text(h, "GameFontNormalSmall")
+        h.text:SetPoint("LEFT", 3, 0)
+        h.text:SetText(col.title)
+        h:SetScript("OnClick", function() d.tSort = col.key; d.tOffset = 0; Refresh() end)
+        col.head = h
+    end
+    d.tArea = CreateFrame("Frame", nil, d)
+    d.tArea:SetPoint("TOPLEFT", d.tHeader, "BOTTOMLEFT", 0, -1)
+    d.tArea:SetPoint("BOTTOMRIGHT", d, "BOTTOMRIGHT", 0, 16)
+    d.tArea:SetClipsChildren(true)
+    d.tArea:EnableMouseWheel(true)
+    d.tArea:SetScript("OnMouseWheel", function(_, delta)
+        d.tOffset = math.max(0, math.min((d.tOffset or 0) - delta * 2, d.tMax or 0))
+        Refresh()
     end)
-    d.tHit:SetScript("OnLeave", function() GameTooltip:Hide() end)
-    d.link = Button(d, "Where to tame (Petopia)", 146, function() if d.entry then ShowLink(d.entry) end end)
-    d.link:SetHeight(18)
-    d.link:SetPoint("TOPRIGHT", 0, ttop + 3)
     d.teachers = {}
     for i = 1, TEACHER_ROWS do
-        local row = CreateFrame("Frame", nil, d)
-        row:SetSize(dw, 17)
-        row:SetPoint("TOPLEFT", 0, ttop - 18 - (i - 1) * 17)
-        row.text = Text(row, "GameFontHighlightSmall", dw - 50)
-        row.text:SetPoint("LEFT", 2, 0)
-        row.text:SetWordWrap(false)
+        local row = CreateFrame("Frame", nil, d.tArea)
+        row:SetSize(dw, TEACHER_H)
+        row:SetPoint("TOPLEFT", 0, -(i - 1) * TEACHER_H)
+        row.band = Tex(row, "BACKGROUND", 1, 1, 1, (i % 2 == 0) and 0.04 or 0)
+        row.band:SetAllPoints()
+        row.cells = {}
+        for k, col in ipairs(d.tCols) do
+            local fs = Text(row, "GameFontHighlightSmall", col.w - 4)
+            fs:SetPoint("LEFT", col.x + 3, 0)
+            fs:SetWordWrap(false)
+            row.cells[k] = fs
+        end
         row.pin = CreateFrame("Button", nil, row, "UIPanelButtonTemplate")
-        row.pin:SetSize(44, 16)
+        row.pin:SetSize(46, 16)
         row.pin:SetPoint("RIGHT")
         row.pin:SetText("Map")
-        row.pin:SetScript("OnClick", function(self) if self.beast then Pin(self.beast) end end)
+        row.pin:SetScript("OnClick", function(self)
+            local b = self.beast
+            if not b then return end
+            if IsPinned(b) or Pin(b) then OpenMapAt(b.m) end
+            Refresh()
+        end)
+        row.pin:SetScript("OnEnter", function(self)
+            if not self.beast then return end
+            if IsPinned(self.beast) then
+                ShowTip(self, "Map", "This spot is pinned: open the map there.")
+            else
+                ShowTip(self, "Map", "Pin this spot and open the map there.")
+            end
+        end)
+        row.pin.unpin = CreateFrame("Button", nil, row, "UIPanelButtonTemplate")
+        row.pin.unpin:SetSize(50, 16)
+        row.pin.unpin:SetPoint("RIGHT", row.pin, "LEFT", -2, 0)
+        row.pin.unpin:SetText("Unpin")
+        row.pin.unpin:SetScript("OnClick", function()
+            if C_Map.ClearUserWaypoint then Call(C_Map.ClearUserWaypoint) end
+            Refresh()
+        end)
+        row.pin.unpin:Hide()
+        row.pin:SetScript("OnLeave", function() GameTooltip:Hide() end)
         d.teachers[i] = row
     end
     d.tNote = Text(d, "GameFontHighlightSmall", dw)
-    d.tNote:SetJustifyV("TOP")
+    d.tNote:SetPoint("BOTTOMLEFT", 0, 0)
+    d.tNote:SetWordWrap(false)
     Paint(d.tNote, DIM)
 end
 
@@ -876,9 +1127,45 @@ local function Build()
     BuildList(c)
     BuildDetail(c)
     BuildModel(win.detail)
-    local note = Text(c, "GameFontDisableSmall", W - 24)
-    note:SetPoint("BOTTOMLEFT", 12, 8)
-    note:SetText("Teach with Blizzard's Train button · rank details and beasts: Petopia Forever (wow-petopia.com/forever)")
+    -- the bottom bar: thanks to Petopia, and its link (click: a box to copy it from; the game can't open web pages)
+    local credit = CreateFrame("Button", nil, c)
+    credit:SetPoint("BOTTOMLEFT", 12, 4)
+    credit:SetPoint("BOTTOMRIGHT", -12, 4)
+    credit:SetHeight(16)
+    local note = Text(credit, "GameFontNormalSmall", W - 24)
+    note:SetPoint("CENTER")
+    note:SetText("Thank you to Petopia Forever for the ability and taming data · |cff8fc3ffwww.wow-petopia.com/forever|r")
+    credit:SetScript("OnEnter", function(self) ShowTip(self, "Petopia Forever", "Click to copy the link.") end)
+    credit:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    credit:SetScript("OnClick", function()
+        if not win.linkBox then
+            local box = CreateFrame("Frame", nil, win, "BackdropTemplate")
+            box:SetSize(360, 54)
+            box:SetPoint("BOTTOM", 0, 26)
+            box:SetFrameLevel(win:GetFrameLevel() + 20)
+            box:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
+            box:SetBackdropColor(0.05, 0.05, 0.06, 0.98)
+            box:SetBackdropBorderColor(GOLD[1], GOLD[2], GOLD[3], 0.6)
+            local hint = Text(box, "GameFontNormalSmall")
+            hint:SetPoint("TOPLEFT", 10, -7)
+            hint:SetText("Ctrl+C to copy, then paste it in your browser. Esc closes this.")
+            local eb = CreateFrame("EditBox", nil, box, "InputBoxTemplate")
+            eb:SetSize(330, 20)
+            eb:SetPoint("BOTTOMLEFT", 16, 8)
+            eb:SetAutoFocus(false)
+            eb:SetScript("OnEscapePressed", function() box:Hide() end)
+            eb:SetScript("OnEditFocusLost", function() box:Hide() end)
+            eb:SetScript("OnTextChanged", function(self, user)
+                if user then self:SetText(PETOPIA_URL); self:HighlightText() end
+            end)
+            box.eb = eb
+            win.linkBox = box
+        end
+        win.linkBox:Show()
+        win.linkBox.eb:SetText(PETOPIA_URL)
+        win.linkBox.eb:SetFocus()
+        win.linkBox.eb:HighlightText()
+    end)
     win:Hide()
 end
 
@@ -900,8 +1187,21 @@ end
 -------------------------------------------------------------------------------
 -- Filling it in
 -------------------------------------------------------------------------------
+-- An ability counts as known when you know a rank of it, or your pet has it.
+local function KnownAbility(e)
+    return e.youMax > 0 or e.petHas or e.pet > 0
+end
+
 local function FillList(level, free)
-    local shown = model
+    local filter = ns.db.trainFilter or "both"
+    for _, b in ipairs(win.tabs) do
+        if b.key == filter then b:LockHighlight() else b:UnlockHighlight() end
+    end
+    local shown = {}
+    for _, e in ipairs(model) do
+        local known = KnownAbility(e) and true or false
+        if filter == "both" or (filter == "known") == known then shown[#shown + 1] = e end
+    end
     offset = math.max(0, math.min(offset, #shown - ROWS))
     for i, row in ipairs(win.rows) do
         local e = shown[i + offset]
@@ -909,6 +1209,8 @@ local function FillList(level, free)
             row.en = e.en
             row.icon:SetTexture(e.icon)
             row.name:SetText(e.name)
+            Paint(row.name, e.cannot and DIM or { 1, 1, 1 })
+            row.icon:SetDesaturated(e.cannot and true or false)
             local text, color = Status(e, level, free)
             row.status:SetText(text)
             Paint(row.status, color)
@@ -976,7 +1278,11 @@ local function FillDetail(e, level, free)
     d.icon:SetTexture(e.icon)
     d.name:SetText(e.name)
     local sub
-    if e.pet > 0 then
+    if e.cannot then
+        local fam = e.a and e.a.fam
+        sub = ("Not for your %s · learned by %s"):format((e.family or "pet"):lower(),
+            type(fam) == "table" and table.concat(fam, ", ") or "every family")
+    elseif e.pet > 0 then
         sub = ("%s has rank %d of %d"):format(pet, e.pet, e.maxRank)
     elseif e.petHas then
         sub = pet .. " knows it (rank not shown by the game)"
@@ -988,7 +1294,8 @@ local function FillDetail(e, level, free)
     if #lines > 0 then
         sub = sub .. " · Blizzard's list: " .. table.concat(lines, ", ")
     end
-    d.sub:SetText(sub)
+    d.sub:SetText("")
+    d.sub:Hide()       -- (the line under the name is what the ability does)
 
     if not selRank or selRank > e.maxRank then
         -- the highest rank you can teach now, else the first you don't know, else the next one
@@ -1047,65 +1354,94 @@ local function FillDetail(e, level, free)
         end
     end
 
-    -- beasts that teach the chosen rank: the ones you tamed (with where you stood: a map pin), then Petopia's
-    -- list, the ones nearest your level first
+    -- beasts that teach the chosen rank: the ones you tamed (with where you stood: a map pin) and Petopia's
+    -- list, nearest you first. The heading sits just under the rank table; the list scrolls with the wheel.
+    local shownRanks = math.min(e.maxRank or RANK_ROWS, RANK_ROWS)
+    d.tHead:ClearAllPoints()
+    d.tHead:SetPoint("TOPLEFT", 0, RANK_TOP - 13 - shownRanks * 14 - 8)
     local mine = (ns.db.teachers[e.en] or {})[selRank] or {}
     local unrankedBeasts = (ns.db.teachers[e.en] or {})[0] or {}
     for _, row in ipairs(d.teachers) do row:Hide() end
     d.tNote:SetText("")
-    d.tHit.beasts = nil
-    if e.trainer then
-        d.tHead:SetText(("Rank %d: from a pet trainer in a capital city"):format(selRank))
-        d.link:Hide()
-        return
-    end
-    d.link:Show()
-    local beasts, seenName = {}, {}
-    for _, b in ipairs(#mine > 0 and mine or unrankedBeasts) do
-        beasts[#beasts + 1] = { n = b.n, l = b.l, z = b.z, m = b.m, x = b.x, y = b.y,
-            unknown = #mine == 0 }
-        seenName[b.n] = true
-    end
-    local listed = ns.TamingSources and ns.TamingSources[e.en] and ns.TamingSources[e.en][selRank] or {}
+    if d.tKey ~= e.en .. selRank then d.tOffset, d.tKey = 0, e.en .. selRank end
     local me = R(UnitLevel("player")) or 60
-    local others = {}
-    for _, t in ipairs(listed) do
-        if not seenName[t[1]] then
-            local lo, hi = t[3]:match("^(%d+)%-?(%d*)$")
-            lo = tonumber(lo) or 0
-            hi = tonumber(hi) or lo
-            -- (beasts above your level can't be tamed yet: they go last)
-            local away = (lo > me) and (100 + lo - me) or (me - hi)
-            others[#others + 1] = { n = t[1], f = t[2], l = t[3], z = t[4], away = away }
+    local here = MyPlace()
+    local beasts, seenName = {}, {}
+    d.tCols[1].head.text:SetText(e.trainer and "Pet trainer" or "Beast")
+    d.tCols[2].head.text:SetText(e.trainer and "Serves" or "Family")
+    if e.trainer then
+        local list = PetTrainers()
+        if not list then
+            d.tHead:SetText(("Rank %d: from a pet trainer in a capital city"):format(selRank))
+            d.tNote:SetText("Install QuestieDB to see where the pet trainers are, with map pins.")
+            d.tHeader:Hide()
+            return
+        end
+        for _, t in ipairs(list) do
+            beasts[#beasts + 1] = { n = t.n, f = t.f, l = t.l, z = t.z, m = t.m, x = t.x, y = t.y, trainer = true }
         end
     end
-    table.sort(others, function(a, b) return a.away < b.away end)
-    for _, b in ipairs(others) do beasts[#beasts + 1] = b end
+    d.tHeader:Show()
+    for _, b in ipairs(e.trainer and {} or (#mine > 0 and mine or unrankedBeasts)) do
+        beasts[#beasts + 1] = { n = b.n, l = b.l, z = b.z, m = b.m, x = b.x, y = b.y, unknown = #mine == 0 }
+        seenName[b.n] = true
+    end
+    local listed = (not e.trainer) and ns.TamingSources and ns.TamingSources[e.en] and ns.TamingSources[e.en][selRank] or {}
+    for _, t in ipairs(listed) do
+        if not seenName[t[1]] then beasts[#beasts + 1] = { n = t[1], f = t[2], l = t[3], z = t[4] } end
+    end
+    for _, b in ipairs(beasts) do
+        local lo, hi = tostring(b.l or ""):match("^(%d+)%-?(%d*)$")
+        lo = tonumber(lo) or 0
+        b.lo = lo
+        b.high = not b.trainer and lo > me               -- (above your level: can't be tamed yet)
+        b.gap = b.high and (lo - me) or math.max(0, me - (tonumber(hi) or lo))
+        b.dist = Distance(here, b)
+    end
+    local by = d.tSort or "near"
+    table.sort(beasts, function(a, b)
+        if by == "n" and a.n ~= b.n then return a.n < b.n end
+        if by == "f" and (a.f or "~") ~= (b.f or "~") then return (a.f or "~") < (b.f or "~") end
+        if by == "l" and a.lo ~= b.lo then return a.lo < b.lo end
+        if a.dist ~= b.dist then return a.dist < b.dist end
+        if a.gap ~= b.gap then return a.gap < b.gap end
+        return a.n < b.n
+    end)
+    for _, col in ipairs(d.tCols) do Paint(col.head.text, col.key == by and GOLD or DIM) end
 
-    if Knows(e.en, selRank) or selRank == e.pet then
+    if e.trainer then
+        d.tHead:SetText(("Rank %d: from a pet trainer (%d), data from QuestieDB"):format(selRank, #beasts))
+    elseif Knows(e.en, selRank) or selRank == e.pet then
         d.tHead:SetText(("Beasts with rank %d (%d)"):format(selRank, #beasts))
     else
         d.tHead:SetText(("Learn rank %d by taming (%d)"):format(selRank, #beasts))
     end
-    d.tHit.beasts = beasts
-    d.tHit.title = ("%s rank %d: beasts that teach it"):format(e.name, selRank)
-    for i, row in ipairs(d.teachers) do
-        local b = beasts[i]
+    local fit = math.max(1, math.min(TEACHER_ROWS, math.floor((d.tArea:GetHeight() or 0) / TEACHER_H)))
+    d.tMax = math.max(0, #beasts - fit)
+    d.tOffset = math.min(d.tOffset or 0, d.tMax)
+    for i = 1, fit do
+        local row, b = d.teachers[i], beasts[i + d.tOffset]
         if b then
-            row.text:SetText(("%s |cffa8a294level %s · %s%s|r"):format(b.n, b.l or "?", b.z or "?",
-                b.unknown and " · rank unknown" or ""))
+            row.cells[1]:SetText(b.n .. (b.unknown and " |cffa8a294(rank ?)|r" or ""))
+            row.cells[2]:SetText(b.f or "–")
+            row.cells[3]:SetText(b.l or "?")
+            Paint(row.cells[3], b.high and { 1, 0.38, 0.38 } or { 1, 1, 1 })
+            row.cells[4]:SetText(b.z or "?")
+            Paint(row.cells[2], DIM)
+            Paint(row.cells[4], DIM)
             row.pin.beast = b
             row.pin:SetShown(b.m and b.x and true or false)
+            PaintPin(row.pin)
             row:Show()
         end
     end
-    d.tNote:ClearAllPoints()
-    d.tNote:SetPoint("TOPLEFT", d.tHead, "BOTTOMLEFT", 0, -6 - math.min(#beasts, TEACHER_ROWS) * 17)
-    if #beasts > TEACHER_ROWS then
-        d.tNote:SetText(("%d more: hover the heading. Tame one and let it use the ability once to learn the rank.")
-            :format(#beasts - TEACHER_ROWS))
+    local how = e.trainer and "Buy the rank from one, then teach it here."
+        or "Tame one and let it use the ability once; then you know the rank."
+    if #beasts > fit then
+        d.tNote:SetText(("%d–%d of %d, scroll for more. %s"):format(d.tOffset + 1,
+            math.min(#beasts, d.tOffset + fit), #beasts, how))
     elseif #beasts > 0 then
-        d.tNote:SetText("Tame one and let it use the ability once; then you know the rank.")
+        d.tNote:SetText(how)
     else
         d.tNote:SetText("No beast known to teach this rank.")
     end
@@ -1118,15 +1454,19 @@ Refresh = function()
     local total, used = TrainingPoints()
     local free = total and (total - used) or nil
 
-    if win.SetPortraitToUnit then
-        win:SetPortraitToUnit("pet")
-    elseif win.GetPortrait and win:GetPortrait() then
-        SetPortraitTexture(win:GetPortrait(), "pet")
+    -- Beast Commander's logo in the portrait circle
+    local logo = ns.MEDIA .. "logo"
+    if not (win.SetPortraitToAsset and pcall(win.SetPortraitToAsset, win, logo)) then
+        local tex = win.GetPortrait and win:GetPortrait()
+        if tex then
+            if SetPortraitToTexture then pcall(SetPortraitToTexture, tex, logo) else tex:SetTexture(logo) end
+        end
     end
     PaintModel()
-    win:SetTitle((UnitName("pet") or "Your pet") .. ": Beast Training")
+    win:SetTitle("Beast Commander")
     local fam = R(UnitCreatureFamily("pet"))
     local loyalty = ns.Look and ns.Look.Loyalty and ns.Look.Loyalty()
+    win.petName:SetText(UnitName("pet") or "No pet")
     win.sub:SetText(("Level %s %s%s"):format(level or "?", fam and fam:lower() or "pet",
         loyalty and (" · " .. loyalty) or ""))
 
@@ -1430,6 +1770,8 @@ function Training:Init()
             if not ok then diag.result = "error"; ns.ReportError(err) end
         end)
     end)
+    -- the map pin moved (here or elsewhere): the Map buttons say whether their spot is the pinned one
+    ns.On("USER_WAYPOINT_UPDATED", function() if win and win:IsShown() then Refresh() end end)
     ns.On("TRAINER_UPDATE", function()
         if mode == "trainer" and win and win:IsShown() then
             local ok, err = pcall(function() ScanTrainer(); Refresh() end)

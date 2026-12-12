@@ -14,3 +14,4 @@ A round hunter pet bar for **World of Warcraft: Forever**. Your pet's portrait s
 
 - Pet sounds: see [media/sounds/CREDITS.txt](media/sounds/CREDITS.txt).
 - Pet ability ranks (level, cost, effect) and the beasts that teach them: [Petopia Forever](https://www.wow-petopia.com/forever/). `TamingData.lua` is built from `Pet Abilities.txt` by `tools/make_taming_data.py`.
+- Pet trainer locations: read at run time from [QuestieDB](https://github.com/Questie/QuestieDB) (GPL-3.0) when it's installed.

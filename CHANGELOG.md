@@ -1,5 +1,28 @@
 # Beast Commander
 
+## 0.25.0
+
+- Training panel: abilities from a pet trainer (Great Stamina, Natural Armor, Growl, resistances) list the pet trainers who serve your faction, nearest first, with a map pin to each. This needs QuestieDB installed (Beast Commander reads it while you play); without it the panel says to install it.
+- Training panel: an ability your pet can't learn shows which families can (up to four in full, wrapping onto two lines, for example "Bat, Bird of Prey, Carrion Bird, Wind Serpent" for Dive) instead of "Not for your cat".
+- Training panel: the line with the selected rank and its cost is gone (the rank table and the training points bar show both), so the rank table moves up.
+- Fixed: a Lua error in the training panel once a map pin was set (the pin's position has no GetXY).
+- Training panel: a Map button pins the spot and opens the world map there. While a row's spot is pinned its Map button turns green (click to open the map again) and an Unpin button shows beside it.
+- Training panel: the ability list sits in its own inset, from under the title bar to the bottom bar, with edges matching the window's; the details sit in the inset beside it.
+
+## 0.24.4
+
+- Training panel: wider, and the beasts that teach a rank are a grid (beast, family, level, zone). Click a column heading to sort by it; Zone sorts nearest you first.
+- Training panel: the list on the right has every pet ability, with Known / Unknown / Both tabs (known = you know a rank of it, or your pet has it). Abilities your pet's family can't learn are greyed and say which families can.
+- Training panel: your pet's name leads the top line (then level, family and loyalty). The training points bar is clearer: free, used and total on the bar, and the rank you've selected shows in blue with what you'd have left. The ability list reaches up to the title bar, so more abilities fit.
+- Training panel: Beast Commander's logo in the portrait circle. What an ability does now sits beside its icon, under its name, in place of the pet-rank and Blizzard's-list line, so the rank table moves up.
+- Training panel: Sonic Blast has its icon, and the panel now knows which of its ranks you've learned.
+- Training panel: titled Beast Commander; its bottom bar thanks Petopia Forever, and clicking it gives the link to copy.
+
+## 0.24.3
+
+- Training panel: the beasts that teach a rank are ordered nearest you first (by zone, then by how close their level is to yours), and the list scrolls with the mouse wheel. It uses the space under the rank table, so abilities with fewer ranks show more beasts. Beasts above your level show their level in red.
+- Training panel: the "Where to tame (Petopia)" button is gone; the list now has the beasts itself.
+
 ## 0.24.2
 
 - Choose your pet's four abilities on the ring: drag an ability from the pet spellbook onto an ability slice and it takes that place, on your pet's bar too (so its cooldown shows). Out of combat only: the game doesn't let the pet's bar change in combat.
