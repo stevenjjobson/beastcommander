@@ -40,6 +40,7 @@ ns.defaults = {
     hidePetBar = false,    -- move Blizzard's pet bar under a hidden frame (Options.ApplyBlizzard)
     hidePetFrame = false,  -- the same for Blizzard's pet frame (the small portrait under the player's)
     bigManual = true,      -- abilities not on autocast get a larger slice (Ring:SetBig)
+    hungrySound = true,    -- a sound when the pet's happiness drops (Ring:HungrySound)
     loneWolfShow = false,  -- with the Lone Wolf talent, show the ring even with no pet out (Ring:ApplyVisibility)
     fed = {},              -- when each pet (by name) was last fed: time() seconds
     food = {},             -- the food picked for each pet (by name): an item ID; none = Auto (Flyout.lua)

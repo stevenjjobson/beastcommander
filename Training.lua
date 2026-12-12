@@ -840,17 +840,21 @@ local function BuildHeader(c)
     win.bar = bar
     win.points = Text(c, "GameFontHighlightSmall")
     win.points:SetPoint("LEFT", bar, "RIGHT", 8, 0)
+    win.points:SetWordWrap(false)      -- (kept to the space before the ability list: Training.Layout)
 end
 
 function Training:PaintPoints()
     if not win then return end
+    -- the text beside the bar stops before the ability list's inset
+    local left, right = win.listBox and win.listBox:GetLeft(), win.bar:GetRight()
+    if left and right then win.points:SetWidth(math.max(40, left - right - 14)) end
     local total, used = TrainingPoints()
     local bar = win.bar
     if not total or total <= 0 then
         bar.used:SetWidth(0.01)
         bar.prev:SetWidth(0.01)
         bar.text:SetText(total and "none yet" or "")
-        win.points:SetText(total and "They come as your pet's loyalty grows." or "")
+        win.points:SetText(total and "Earned as loyalty grows" or "")
         Paint(win.points, DIM)
         return
     end

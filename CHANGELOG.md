@@ -1,5 +1,13 @@
 # Beast Commander
 
+## 0.26.0
+
+- Your pet lets you know when it's getting hungry: when its happiness drops, it plays a sound for its family, at most once a minute. Every family has one: bats chirp, bears growl, boars grunt, birds of prey hoot or cry, carrion birds call, cats roar, crabs click, crocolisks chirp, foxes call, gorillas roar, hyenas laugh, raptors screech, scorpids click, spiders squeak, tallstriders squawk, turtles and wind serpents hiss, wolves whimper.
+- New setting: "Sound when your pet gets hungry" (on by default). Ticking it plays your pet's sound.
+- Fixed: a new pet's ring showed its commands (Assist, Defensive, Passive ...) in the ability slices; they're filled only with real pet abilities now.
+- Fixed: with no training points, the text beside the training points bar ran into the ability list.
+- New sound files: restart the game fully after updating (a /reload isn't enough).
+
 ## 0.25.0
 
 - Training panel: abilities from a pet trainer (Great Stamina, Natural Armor, Growl, resistances) list the pet trainers who serve your faction, nearest first, with a map pin to each. This needs QuestieDB installed (Beast Commander reads it while you play); without it the panel says to install it.

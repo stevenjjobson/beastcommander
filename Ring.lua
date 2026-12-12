@@ -915,6 +915,23 @@ end
 
 -- The pet's active (not passive) abilities from its spellbook, in spellbook order: { name, texture, spellID,
 -- autoAllowed, autoOn } with no pet bar slot (they're cast by name).
+-- Names of real pet abilities (Bite, Prowl ...), English and the client's own: the pet's spellbook also holds
+-- its commands (Attack, Follow, Assist, Defensive, Passive ...), which belong on the stance and move slices.
+local abilityNames
+local function IsPetAbility(name)
+    if not abilityNames then
+        if not ns.PetAbilities then return false end
+        abilityNames = {}
+        for _, a in ipairs(ns.PetAbilities or {}) do
+            abilityNames[a.name] = true
+            local id = a.teach and a.teach[1]
+            local loc = id and C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(id)
+            if type(loc) == "string" then abilityNames[loc] = true end
+        end
+    end
+    return abilityNames[name] == true
+end
+
 function Ring:PetBookAbilities()
     local out = {}
     local book = C_SpellBook
@@ -939,7 +956,7 @@ function Ring:PetBookAbilities()
             local ok, pv = pcall(book.IsSpellBookItemPassive, i, bank)
             passive = ok and ns.Readable(pv) or nil
         end
-        if type(name) == "string" and passive ~= true then
+        if type(name) == "string" and passive ~= true and IsPetAbility(name) then
             local a = { name = name, texture = icon, spellID = id, offBar = true }
             if id and C_Spell and C_Spell.GetSpellAutoCast then
                 local ok, allowed, on = pcall(C_Spell.GetSpellAutoCast, id)
@@ -1993,9 +2010,36 @@ function Ring:Fed()
     self:UpdateTooltip()
 end
 
+-- The pet's family -> its hungry sound, media/sounds/hungry_<name>.ogg (tools/make_sounds.py); a list plays one
+-- at random. Families without one stay quiet.
+local HUNGRY = {
+    Bat = "bat", Bear = "bear", Boar = "boar", Cat = "cat", Crab = "crab", Crocolisk = "crocolisk",
+    Fox = "fox", Gorilla = "gorilla", Hyena = "hyena", Raptor = "raptor", Scorpid = "scorpid", Spider = "spider",
+    Tallstrider = "tallstrider", Wolf = "wolf",
+    ["Bird of Prey"] = { "owl", "hawk" }, ["Carrion Bird"] = "carrion_bird",
+    Turtle = "serpent", ["Wind Serpent"] = "serpent",
+}
+
+-- Play the pet's hungry sound (at most once a minute; "force" for the setting's preview). Returns whether it played.
+function Ring:HungrySound(force)
+    if not force and ns.db.hungrySound == false then return false end
+    local fam = ns.Readable(UnitCreatureFamily("pet"))
+    local name = type(fam) == "string" and HUNGRY[fam]
+    if type(name) == "table" then name = name[math.random(#name)] end
+    if not name then return false end
+    local now = GetTime()
+    if not force and self.lastHungry and now - self.lastHungry < 60 then return false end
+    self.lastHungry = now
+    PlaySoundFile(ns.MEDIA .. "sounds\\hungry_" .. name .. ".ogg", "Master")
+    return true
+end
+
 function Ring:LearnFeeding()
     local mood = ns.Look.Happiness()
     local key = self:PetKey()
+    -- happiness dropped for the same pet: it's getting hungry
+    if mood and self.lastMood and mood < self.lastMood and key and key == self.lastMoodKey then self:HungrySound() end
+    self.lastMoodKey = key
     local fed = key and ns.db.fed[key]
     if self.lastMood == 3 and mood == 2 and fed then
         local took = self:Clock() - fed

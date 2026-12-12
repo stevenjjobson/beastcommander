@@ -2,6 +2,7 @@
 # (Pixabay's licence doesn't allow sharing them as plain sound files).
 tools/sounds/source/
 tools/sounds/candidates/
+tools/sounds/*.ogg
 
 # Python and editor clutter
 __pycache__/

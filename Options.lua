@@ -241,19 +241,31 @@ local function BuildControls(parent)
             .. "and cost, which ones your pet has, the training points left after, and where to tame the ones you're "
             .. "missing. Untick to leave Blizzard's window on its own.")
 
-    Dropdown(parent, -148, "Background", ns.Look.BackgroundChoices,
+    Checkbox(parent, -140, "Sound when your pet gets hungry",
+        function() return ns.db.hungrySound ~= false end,
+        function(on)
+            ns.db.hungrySound = on
+            if on and not ns.Ring:HungrySound(true) then
+                ns.Print("No hungry sound for this pet's family yet.")
+            end
+            Refresh()
+        end,
+        "When your pet's happiness drops, it lets you know with a sound for its family: a growl, roar, "
+            .. "whimper, screech, hiss and more, for every family. Tick it to hear your pet's.")
+
+    Dropdown(parent, -176, "Background", ns.Look.BackgroundChoices,
         function() return ns.Look.BackgroundSetting() end,
         function(v) ns.db.background = v; ns.Ring:Paint(); Refresh() end)
 
-    Stepper(parent, -182, "Pet colour tint", 0, 60, 5,
+    Stepper(parent, -210, "Pet colour tint", 0, 60, 5,
         function() return ns.db.tint end,
         function(v) ns.db.tint = v; ns.Ring:Paint(); Refresh() end, "%d%%")
 
-    Stepper(parent, -214, "Size", 60, 160, 10,
+    Stepper(parent, -242, "Size", 60, 160, 10,
         function() return math.floor(ns.db.scale * 100 + 0.5) end,
         function(v) ns.db.scale = v / 100; ns.Ring:ApplyPosition(); Refresh() end, "%d%%")
 
-    Dropdown(parent, -246, "Debuff bar", function() return ns.Auras.Spots end,
+    Dropdown(parent, -274, "Debuff bar", function() return ns.Auras.Spots end,
         function() return ns.db.debuffBar end,
         function(v)
             ns.db.debuffBar = v
@@ -265,7 +277,7 @@ local function BuildControls(parent)
         for i = 1, 4 do ns.db.point[i] = ns.defaults.point[i] end
         ns.Ring:ApplyPosition()
     end)
-    reset:SetPoint("TOPLEFT", 140, -280)
+    reset:SetPoint("TOPLEFT", 140, -308)
 end
 
 -------------------------------------------------------------------------------
@@ -273,7 +285,7 @@ end
 -------------------------------------------------------------------------------
 local function Build()
     win = CreateFrame("Frame", "BeastCommanderOptions", UIParent, "BackdropTemplate")
-    win:SetSize(340, 362)
+    win:SetSize(340, 390)
     win:SetPoint("CENTER")
     win:SetFrameStrata("FULLSCREEN_DIALOG")
     win:SetClampedToScreen(true)
@@ -350,7 +362,7 @@ function Options.RegisterSettings()
     about:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -8)
     local content = CreateFrame("Frame", nil, panel)
     content:SetPoint("TOPLEFT", 4, -70)
-    content:SetSize(400, 326)
+    content:SetSize(400, 354)
     BuildControls(content)
     panel:SetScript("OnShow", Refresh)
     local category = Settings.RegisterCanvasLayoutCategory(panel, "Beast Commander")
