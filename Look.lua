@@ -170,6 +170,14 @@ function Look.BackgroundSetting()
     return choice
 end
 
+-- The background's opacity (0.2 .. 1), brightness (0.4 .. 1.6) as set; and from the brightness, the colour to
+-- multiply the fill by (at most 1) and how much white to add over it (above 100%).
+function Look.Shade()
+    local a = math.max(20, math.min(100, tonumber(ns.db.bgOpacity) or 100)) / 100
+    local b = math.max(40, math.min(160, tonumber(ns.db.bgBrightness) or 100)) / 100
+    return a, math.min(1, b), math.max(0, b - 1) * 0.5
+end
+
 -- The ring's fill now: { file = path } or { color = { r, g, b } }.
 function Look.Background()
     local choice = Look.BackgroundSetting()
@@ -193,3 +201,57 @@ function Look.SidePaneBackground()
     if file and file ~= "" then return { file = file } end
     return { color = { 0, 0, 0 } }
 end
+
+-------------------------------------------------------------------------------
+-- The windows' theme (the Bestiary and the training panel): the ring's background with its opacity and
+-- brightness behind each window, and the pet colour on their accents. Ring:Paint repaints them all.
+-------------------------------------------------------------------------------
+local themed, accents = {}, {}
+
+-- Give a ButtonFrameTemplate window the background (under its border and portrait). It stops at the bottom
+-- bar (26 up: where the windows' insets end), which keeps Blizzard's own texture.
+function Look.Themed(win)
+    local bg = win:CreateTexture(nil, "BACKGROUND", nil, 6)
+    bg:SetPoint("TOPLEFT", 2, -21)
+    bg:SetPoint("BOTTOMRIGHT", -2, 26)
+    local lift = win:CreateTexture(nil, "BACKGROUND", nil, 7)
+    lift:SetAllPoints(bg)
+    lift:SetTexture("Interface\\Buttons\\WHITE8x8")
+    lift:SetBlendMode("ADD")
+    themed[#themed + 1] = { bg = bg, lift = lift }
+    Look.PaintThemes()
+end
+
+-- An accent in the pet colour: a texture, or a backdrop frame's border ("fill": its background instead).
+function Look.Accent(obj, alpha, shade, fill)
+    if not obj then return obj end
+    accents[#accents + 1] = { obj, alpha, shade or 1, fill }
+    Look.PaintAccent(accents[#accents])
+    return obj
+end
+
+function Look.PaintAccent(a, r, g, b)
+    if not r then r, g, b = Look.PetColor() end
+    local obj, alpha, k, fill = a[1], a[2], a[3], a[4]
+    if fill then obj:SetBackdropColor(r * k, g * k, b * k, alpha)
+    elseif obj.SetBackdropBorderColor then obj:SetBackdropBorderColor(r * k, g * k, b * k, alpha)
+    else obj:SetVertexColor(r * k, g * k, b * k, alpha) end
+end
+
+function Look.PaintThemes()
+    local r, g, b = Look.PetColor()
+    for _, a in ipairs(accents) do Look.PaintAccent(a, r, g, b) end
+    local back = Look.Background()
+    local alpha, mult, lift = Look.Shade()
+    for _, t in ipairs(themed) do
+        if back.file then t.bg:SetTexture(back.file)
+        else
+            local c = back.color or {}
+            t.bg:SetColorTexture(c[1] or 0, c[2] or 0, c[3] or 0, 0.95)
+        end
+        t.bg:SetVertexColor(mult, mult, mult, alpha)
+        t.lift:SetVertexColor(1, 1, 1, lift * alpha)
+        t.lift:SetShown(lift > 0)
+    end
+end
+

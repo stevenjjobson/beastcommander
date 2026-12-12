@@ -1,5 +1,23 @@
 # Beast Commander
 
+## 0.27.0
+
+- New: the Bestiary. Tameable beasts by family (rares only, or every beast that teaches a rank), by level, with a turning 3D model, level, where it is with a Map pin, what the family eats and the abilities it can learn (its own in gold), and the ability ranks it teaches (new for you, or already known). Open it from the training panel's "Bestiary" button, the new fifth button on the ring's fly-out (right-click the bottom slice), or /bcmd bestiary. Rares, models and spawns need QuestieDB.
+- Training panel: pointing at a beast in the taming list shows its tooltip with its 3D model.
+- Models load for every beast, not just the first: the game keeps reporting the previous model until the new one arrives, so the browser now waits for a new one (and remembers each beast's look, so it shows at once next time). The bestiary window and its fly-out button use the Beast Commander logo.
+- Bestiary: picking a family opens its first beast; the abilities are listed one per line with their icon and what they do (the ranks the beast teaches, then everything its family can learn); no more "1-20 of 48" line.
+- Bestiary details: name, family and level on one line at the top (the level in red when it's above yours), its diet under them (both on a shaded strip), then the model, then the zone and Map buttons on a strip of their own; the abilities list gets the space the "tame at level" line used.
+- Bestiary header: filters for Rares only, Can tame now (at or below your level) and New ranks (teaches a rank you don't know), sorting by level, name or zone (nearest zones first) in the middle, and a search box for names and zones on the right. The bottom bar is slimmer and its Petopia and QuestieDB names are links to copy.
+- Bestiary: resize it from the bottom-right corner (the size is remembered); the beast list, details and 3D model grow with it (the mouse wheel over the model zooms), the family list is narrower (your pet's family in blue), and the bottom bar's thanks sit centred. The link copy boxes (here and in the training panel) no longer close when you click the link again; they have a close button.
+- Bestiary: takes Beast Commander's look: the ring's background texture, opacity and brightness behind it, and your pet colour for its strips, selections and scrollbars. It follows the settings as you change them, while it's open.
+- Bestiary: the beast list and the abilities list share one slim scrollbar style, shown only when there's more than fits; the mouse wheel and the bar work the same in both.
+- Hungry sound: a new "Repeat every" box in the settings (default 60 seconds) plays it again while your pet isn't happy, out of combat; 0 plays it only when happiness drops.
+- Settings: "Pet colour tint" is replaced by background Opacity (20-100%) and Brightness (40-160%), for the ring, the Bestiary and the training panel; /bcmd opacity and /bcmd brightness do the same.
+- Training panel: takes the same look as the ring and the Bestiary: your background, opacity and brightness behind it, and your pet colour for its selections, training points bar, link boxes and the outlines on Blizzard's list. Both windows follow setting changes while open.
+- Training panel: drag its outer corner to resize it (it stays docked by its top to Blizzard's window, and the size is remembered; double-click the corner for the default size, matching Blizzard's window). Wider grows only the details side, with the beast grid's Beast and Zone columns sharing the room; taller shows more abilities and more beasts.
+- Moving the ring (Edit Mode or settings open): the blue outline sits under the slices, so larger slices for abilities you press cover it.
+- New file: restart the game fully after updating (a /reload isn't enough).
+
 ## 0.26.1
 
 - Training panel: beasts from Petopia's lists now have Map buttons too, pinning one of the beast's spawns in the zone Petopia names (found in QuestieDB, when it's installed). The first time the panel opens after logging in, the pins appear after a moment while QuestieDB indexes creature names.

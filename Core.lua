@@ -36,11 +36,13 @@ ns.defaults = {
     point = { "CENTER", "CENTER", 0, -220 },
     scale = 1,
     background = "match",  -- "match" (SidePane's background now), a SidePane texture key, or "plain"
-    tint = 0,              -- percent of the pet colour laid over the background
+    bgOpacity = 100,       -- percent: how solid the background is (ring and Bestiary)
+    bgBrightness = 100,    -- percent: darker below 100, lighter above
     hidePetBar = false,    -- move Blizzard's pet bar under a hidden frame (Options.ApplyBlizzard)
     hidePetFrame = false,  -- the same for Blizzard's pet frame (the small portrait under the player's)
     bigManual = true,      -- abilities not on autocast get a larger slice (Ring:SetBig)
     hungrySound = true,    -- a sound when the pet's happiness drops (Ring:HungrySound)
+    hungryRepeat = 60,     -- ... and again every this many seconds while it isn't happy (0: only when it drops)
     loneWolfShow = false,  -- with the Lone Wolf talent, show the ring even with no pet out (Ring:ApplyVisibility)
     fed = {},              -- when each pet (by name) was last fed: time() seconds
     food = {},             -- the food picked for each pet (by name): an item ID; none = Auto (Flyout.lua)
@@ -167,7 +169,7 @@ ns.On("ADDON_LOADED", function(_, name)
     if saved.fill ~= nil then
         -- 0.1.0's fill setting: SidePane or flat; its 20% tint shaded the texture, so it starts clear.
         saved.background = saved.fill == "flat" and "plain" or "match"
-        saved.fill, saved.tint = nil, 0
+        saved.fill, saved.tint = nil, nil
     end
     ns.db = CopyDefaults(ns.defaults, saved)
     -- 0.23.1 and before saved each pet's own training cost as a rank's cost; drop those once (the table and
@@ -197,7 +199,9 @@ ns.debug = {}
 local function Help()
     ns.Print("/beastcommander               - settings (also: click the ring in Edit Mode)")
     ns.Print("/beastcommander lock | unlock | reset")
-    ns.Print("/beastcommander tint <0-60>   - pet colour over the background (now " .. ns.db.tint .. "%)")
+    ns.Print("/beastcommander bestiary      - the Bestiary: tameable beasts and rares by family")
+    ns.Print("/beastcommander opacity <20-100>    - background opacity (now " .. ns.db.bgOpacity .. "%)")
+    ns.Print("/beastcommander brightness <40-160> - background brightness (now " .. ns.db.bgBrightness .. "%)")
     ns.Print("/beastcommander scale <0.6-1.6> - ring size (now " .. ns.db.scale .. ")")
     ns.Print("/beastcommander pet | look     - what the game reports, for bug reports")
     ns.Print("/beastcommander cdlog         - log ability cooldown readings as they change (again to stop)")
@@ -223,10 +227,16 @@ SlashCmdList.BEASTCOMMANDER = function(msg)
         ns.Options:Toggle()
     elseif cmd == "help" then
         Help()
-    elseif cmd == "tint" and tonumber(arg) then
-        ns.db.tint = math.max(0, math.min(60, math.floor(tonumber(arg) + 0.5)))
+    elseif cmd == "beasts" or cmd == "browser" or cmd == "bestiary" then
+        if ns.Browser then ns.Browser:Toggle() end
+    elseif cmd == "opacity" and tonumber(arg) then
+        ns.db.bgOpacity = math.max(20, math.min(100, math.floor(tonumber(arg) + 0.5)))
         Ring:Paint()
-        ns.Print("Tint: " .. ns.db.tint .. "%")
+        ns.Print("Background opacity: " .. ns.db.bgOpacity .. "%")
+    elseif cmd == "brightness" and tonumber(arg) then
+        ns.db.bgBrightness = math.max(40, math.min(160, math.floor(tonumber(arg) + 0.5)))
+        Ring:Paint()
+        ns.Print("Background brightness: " .. ns.db.bgBrightness .. "%")
     elseif cmd == "scale" and tonumber(arg) then
         ns.db.scale = math.max(0.6, math.min(1.6, tonumber(arg)))
         Ring:ApplyPosition()

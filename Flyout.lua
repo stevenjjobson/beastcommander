@@ -4,6 +4,7 @@
 --   Beast Training  opens Beast Training, with Beast Commander's panel beside it
 --   Dismiss Pet
 --   Revive Pet
+--   Bestiary        opens the Bestiary (tameable beasts and rares by family)
 -- The fly-out and its buttons are secure, so it opens, closes and casts in combat too. It closes after a
 -- left-click on one of its buttons, another right-click on the bottom button, or 3 seconds with the mouse
 -- away from the ring and the fly-out.
@@ -31,7 +32,7 @@ local TOGGLE = ([[
             f:Show()
             f:RegisterAutoHide(%d)
             f:AddToAutoHide(self)
-            for i = 1, 4 do
+            for i = 1, 5 do
                 local b = self:GetFrameRef("fly" .. i)
                 if b then f:AddToAutoHide(b) end
             end
@@ -224,6 +225,10 @@ function Flyout:Tooltip(key, b)
         Hint("Click", "Feed")
         Hint("Right-click", "Choose the food")
         GameTooltip:AddLine("Not in combat: the game doesn't allow feeding then.", 0.6, 0.6, 0.6, true)
+    elseif key == "browser" then
+        GameTooltip:SetText("Bestiary")
+        GameTooltip:AddLine("Tameable beasts and rares by family and level: a 3D model, where they are, and the ranks they teach.", 1, 1, 1, true)
+        Hint("Click", "Open it")
     else
         GameTooltip:SetSpellByID(Ring.SPELL[key])
     end
@@ -278,10 +283,10 @@ function Flyout:Layout()
     local root = ns.Ring.root
     local scale = root:GetEffectiveScale() / UIParent:GetEffectiveScale()
     local cx, cy = root:GetCenter()
-    local angles = { 180 + 1.5 * STEP, 180 + 0.5 * STEP, 180 - 0.5 * STEP, 180 - 1.5 * STEP }
+    local angles = { 180 + 2 * STEP, 180 + STEP, 180, 180 - STEP, 180 - 2 * STEP }
     if cx and cy and (cy - RADIUS - BUTTON) * scale < 0 then
         local leftSide = cx * scale > UIParent:GetWidth() / 2
-        for i = 1, 4 do
+        for i = 1, 5 do
             angles[i] = leftSide and (180 + STEP * (i + 0.3)) or (180 - STEP * (i + 0.3))
         end
     end
@@ -299,7 +304,11 @@ function Flyout:Paint()
     local r, g, b = Ring.petR or 0.67, Ring.petG or 0.83, Ring.petB or 0.45
     for key, btn in pairs(self.buttons) do
         btn.rim:SetVertexColor(r, g, b, 0.85)
-        if key ~= "feed" then btn.icon:SetTexture(Ring.SpellIcon(key)) end
+        if key == "browser" then
+            btn.icon:SetTexture(ns.MEDIA .. "logo")
+        elseif key ~= "feed" then
+            btn.icon:SetTexture(Ring.SpellIcon(key))
+        end
     end
 end
 
@@ -314,7 +323,7 @@ function Flyout:Init()
     f:Hide()
     self.frame = f
 
-    self.order = { "feed", "train", "dismiss", "revive" }
+    self.order = { "feed", "train", "dismiss", "revive", "browser" }
     self.buttons = {}
     for _, key in ipairs(self.order) do self.buttons[key] = self:MakeButton(key, f) end
     local spells = { train = "train", dismiss = "dismiss", revive = "revive" }
@@ -323,6 +332,10 @@ function Flyout:Init()
         b:SetAttribute("*type1", "spell")
         b:SetAttribute("*spell1", Ring.SpellName(spell))
     end
+    -- Beast Browser: a plain window, so it opens in combat too.
+    self.buttons.browser:HookScript("OnClick", function(_, button)
+        if button == "LeftButton" and ns.Browser then ns.Browser:Toggle() end
+    end)
     -- Feed: right-click picks the food (a plain menu: it only changes a setting).
     self.buttons.feed:HookScript("OnClick", function(b, button)
         if button == "RightButton" then self:FoodMenu(b) end

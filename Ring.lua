@@ -565,14 +565,22 @@ local function BuildMover(self)
     m:SetFrameLevel(self.root:GetFrameLevel() + 20)
     m:EnableMouse(true)
     m:RegisterForDrag("LeftButton")
-    local t = m:CreateTexture(nil, "OVERLAY")
+    -- the blue outline and wash sit under the slices (so larger slices for abilities you press cover the
+    -- outline); the mover itself stays on top to catch the drag
+    local look = CreateFrame("Frame", nil, self.root)
+    look:SetAllPoints(self.root)
+    look:SetFrameLevel(self.root:GetFrameLevel())
+    local t = look:CreateTexture(nil, "BACKGROUND", nil, -7)
     t:SetAllPoints()
     t:SetTexture(ns.MEDIA .. "outline")
     t:SetVertexColor(0.25, 0.6, 1, 0.9)
-    local fill = m:CreateTexture(nil, "OVERLAY", nil, -1)
+    local fill = look:CreateTexture(nil, "BACKGROUND", nil, -8)
     fill:SetAllPoints()
     fill:SetTexture(ns.MEDIA .. "disc")
     fill:SetVertexColor(0.25, 0.6, 1, 0.14)
+    look:Hide()
+    m:SetScript("OnShow", function() look:Show() end)
+    m:SetScript("OnHide", function() look:Hide() end)
     m.label = m:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
     m.label:SetPoint("BOTTOM", m, "TOP", 0, 2)
     m:SetScript("OnDragStart", function()
@@ -746,6 +754,8 @@ function Ring:Init()
     end)
     C_Timer.NewTicker(2, function()
         local ok, err = pcall(Ring.Paint, Ring)
+        if not ok then ns.ReportError(err) end
+        ok, err = pcall(Ring.HungryRepeat, Ring)
         if not ok then ns.ReportError(err) end
         Ring:Clock()
         -- keep the feeding time on an open portrait / bottom-button tooltip current
@@ -1893,9 +1903,11 @@ function Ring:Paint()
         self:PaintHealth()
     end
 
+    Look.PaintThemes()
+
     local bg = Look.Background()
     local key = bg.file and tostring(bg.file) or "colour"
-    local tint = (ns.db.tint or 0) / 100
+    local alpha, mult, lift = Look.Shade()
     local parts = { self.centre }
     for _, s in ipairs(SEGMENTS) do parts[#parts + 1] = s end
     for _, s in ipairs(parts) do
@@ -1903,15 +1915,16 @@ function Ring:Paint()
             if bg.file then
                 s.fill:SetTexture(bg.file)
                 s.fill:SetTexCoord(0, 1, 0, 1)
-                s.fill:SetVertexColor(1, 1, 1, 1)
             else
                 local c = bg.color
-                s.fill:SetVertexColor(1, 1, 1, 1)
                 s.fill:SetColorTexture(c[1] or 0, c[2] or 0, c[3] or 0, 0.9)
             end
         end
-        s.tint:SetVertexColor(r, g, b, tint)
-        s.tint:SetShown(tint > 0)
+        -- brightness: darker by shading the fill, lighter by adding white over it; opacity on both
+        s.fill:SetVertexColor(mult, mult, mult, alpha)
+        s.tint:SetBlendMode("ADD")
+        s.tint:SetVertexColor(1, 1, 1, lift * alpha)
+        s.tint:SetShown(lift > 0)
         if s.kind ~= "stance" and s ~= self.centre then s.edge:SetVertexColor(r, g, b, EDGE_ALPHA) end
     end
     self.bgKey = key
@@ -2020,7 +2033,13 @@ local HUNGRY = {
     Turtle = "serpent", ["Wind Serpent"] = "serpent",
 }
 
--- Play the pet's hungry sound (at most once a minute; "force" for the setting's preview). Returns whether it played.
+local function RepeatSeconds()
+    local n = tonumber(ns.db.hungryRepeat)
+    if not n then return 60 end
+    return math.max(0, math.floor(n))
+end
+
+-- Play the pet's hungry sound ("force" for the setting's preview). Returns whether it played.
 function Ring:HungrySound(force)
     if not force and ns.db.hungrySound == false then return false end
     local fam = ns.Readable(UnitCreatureFamily("pet"))
@@ -2028,10 +2047,29 @@ function Ring:HungrySound(force)
     if type(name) == "table" then name = name[math.random(#name)] end
     if not name then return false end
     local now = GetTime()
-    if not force and self.lastHungry and now - self.lastHungry < 60 then return false end
+    local gap = RepeatSeconds()
+    gap = gap > 0 and math.min(gap, 60) or 60
+    if not force and self.lastHungry and now - self.lastHungry < gap then return false end
     self.lastHungry = now
     PlaySoundFile(ns.MEDIA .. "sounds\\hungry_" .. name .. ".ogg", "Master")
     return true
+end
+
+-- While the pet isn't happy, the sound again every few seconds (the setting), out of combat only. The clock
+-- starts when it first looks unhappy, so a login with a content pet stays quiet until the time has passed.
+function Ring:HungryRepeat()
+    local every = RepeatSeconds()
+    if every <= 0 or ns.db.hungrySound == false or not UnitExists("pet") or UnitIsDead("pet") then
+        self.hungrySince = nil
+        return
+    end
+    local mood = ns.Look.Happiness()
+    if not mood or mood >= 3 then self.hungrySince = nil return end
+    local now = GetTime()
+    self.hungrySince = self.hungrySince or now
+    if InCombatLockdown() then return end
+    local last = math.max(self.lastHungry or 0, self.hungrySince)
+    if now - last >= every then self:HungrySound() end
 end
 
 function Ring:LearnFeeding()

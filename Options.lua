@@ -253,19 +253,58 @@ local function BuildControls(parent)
         "When your pet's happiness drops, it lets you know with a sound for its family: a growl, roar, "
             .. "whimper, screech, hiss and more, for every family. Tick it to hear your pet's.")
 
-    Dropdown(parent, -176, "Background", ns.Look.BackgroundChoices,
+    -- how often it plays again while the pet isn't happy
+    local rl = Label(parent, "Repeat every", "GameFontHighlightSmall")
+    rl:SetPoint("TOPLEFT", 40, -170)
+    local eb = CreateFrame("EditBox", nil, parent, "InputBoxTemplate")
+    eb:SetSize(40, 18)
+    eb:SetPoint("LEFT", rl, "RIGHT", 10, 0)
+    eb:SetAutoFocus(false)
+    eb:SetNumeric(true)
+    eb:SetMaxLetters(4)
+    local rs = Label(parent, "seconds (0: only when it drops)", "GameFontDisableSmall")
+    rs:SetPoint("LEFT", eb, "RIGHT", 6, 0)
+    local function save(self)
+        local n = tonumber(self:GetText())
+        if n then ns.db.hungryRepeat = math.max(0, math.min(3600, math.floor(n))) end
+        self:SetText(tostring(ns.db.hungryRepeat or 60))
+        self:ClearFocus()
+    end
+    eb:SetScript("OnEnterPressed", save)
+    eb:SetScript("OnEditFocusLost", save)
+    eb:SetScript("OnEscapePressed", function(self) self:SetText(tostring(ns.db.hungryRepeat or 60)); self:ClearFocus() end)
+    eb:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetText("Repeat the hungry sound")
+        GameTooltip:AddLine("While your pet isn't happy, play its sound again every this many seconds, out of "
+            .. "combat. 0 plays it only when its happiness drops.", 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    eb:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    table.insert(refreshers, function()
+        if not eb:HasFocus() then eb:SetText(tostring(ns.db.hungryRepeat or 60)) end
+        local on = ns.db.hungrySound ~= false
+        eb:SetEnabled(on)
+        rl:SetFontObject(on and "GameFontHighlightSmall" or "GameFontDisableSmall")
+    end)
+
+    Dropdown(parent, -200, "Background", ns.Look.BackgroundChoices,
         function() return ns.Look.BackgroundSetting() end,
         function(v) ns.db.background = v; ns.Ring:Paint(); Refresh() end)
 
-    Stepper(parent, -210, "Pet colour tint", 0, 60, 5,
-        function() return ns.db.tint end,
-        function(v) ns.db.tint = v; ns.Ring:Paint(); Refresh() end, "%d%%")
+    Stepper(parent, -234, "Opacity", 20, 100, 10,
+        function() return ns.db.bgOpacity or 100 end,
+        function(v) ns.db.bgOpacity = v; ns.Ring:Paint(); Refresh() end, "%d%%")
 
-    Stepper(parent, -242, "Size", 60, 160, 10,
+    Stepper(parent, -266, "Brightness", 40, 160, 10,
+        function() return ns.db.bgBrightness or 100 end,
+        function(v) ns.db.bgBrightness = v; ns.Ring:Paint(); Refresh() end, "%d%%")
+
+    Stepper(parent, -298, "Size", 60, 160, 10,
         function() return math.floor(ns.db.scale * 100 + 0.5) end,
         function(v) ns.db.scale = v / 100; ns.Ring:ApplyPosition(); Refresh() end, "%d%%")
 
-    Dropdown(parent, -274, "Debuff bar", function() return ns.Auras.Spots end,
+    Dropdown(parent, -330, "Debuff bar", function() return ns.Auras.Spots end,
         function() return ns.db.debuffBar end,
         function(v)
             ns.db.debuffBar = v
@@ -277,7 +316,7 @@ local function BuildControls(parent)
         for i = 1, 4 do ns.db.point[i] = ns.defaults.point[i] end
         ns.Ring:ApplyPosition()
     end)
-    reset:SetPoint("TOPLEFT", 140, -308)
+    reset:SetPoint("TOPLEFT", 140, -364)
 end
 
 -------------------------------------------------------------------------------
@@ -285,7 +324,7 @@ end
 -------------------------------------------------------------------------------
 local function Build()
     win = CreateFrame("Frame", "BeastCommanderOptions", UIParent, "BackdropTemplate")
-    win:SetSize(340, 390)
+    win:SetSize(340, 446)
     win:SetPoint("CENTER")
     win:SetFrameStrata("FULLSCREEN_DIALOG")
     win:SetClampedToScreen(true)
@@ -362,7 +401,7 @@ function Options.RegisterSettings()
     about:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -8)
     local content = CreateFrame("Frame", nil, panel)
     content:SetPoint("TOPLEFT", 4, -70)
-    content:SetSize(400, 354)
+    content:SetSize(400, 410)
     BuildControls(content)
     panel:SetScript("OnShow", Refresh)
     local category = Settings.RegisterCanvasLayoutCategory(panel, "Beast Commander")

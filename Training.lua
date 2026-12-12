@@ -18,14 +18,15 @@ local WHITE = "Interface\\Buttons\\WHITE8x8"
 local QUESTION = 134400
 local PETOPIA_URL = "https://www.wow-petopia.com/forever/"
 
-local W, H = 800, 424                -- (the height follows Blizzard's window)
+local W, H = 800, 424                -- (by default the height follows Blizzard's window; drag the corner to resize)
+local MAX_W, MIN_H, MAX_H = 1400, 380, 1000
 local LIST_W = 260
 local ROW_H = 24
-local ROWS = 14  -- (the list's inset: 424 - 24 - 26 high, less padding and the tabs: 14 rows)
+local ROWS = 36  -- (rows made; as many show as fit the list's inset: 14 at the default height)
 local RANK_TOP = -50                  -- where the rank table starts in the details pane
 local TAB_H = 22                     -- the Known / Unknown / Both tabs over the list
 local RANK_ROWS = 10
-local TEACHER_ROWS = 14  -- (rows made; as many show as fit under the rank table)
+local TEACHER_ROWS = 36  -- (rows made; as many show as fit under the rank table)
 local TEACHER_H = 17
 local MAX_TEACHERS = 12            -- beasts kept per ability rank
 
@@ -774,6 +775,7 @@ local function StartNameIndex()
         self:SetScript("OnUpdate", nil)
         nameIndex = ok and true or false
         if nameIndex and Refresh then Refresh() end
+        if nameIndex and ns.Browser and ns.Browser.Refresh then ns.Browser:Refresh() end
     end)
 end
 
@@ -884,6 +886,43 @@ local function BeastSpot(name, zones)
     return found
 end
 
+-- A beast's creature id and whether it's rare, from QuestieDB: { id, rare } or nil (not ready / not known).
+-- Prefers the creature in a zone Petopia names (Dungeon / Raid entries: any of that name).
+local npcCache = {}
+local function BeastNpc(name, zones)
+    local key = name .. "|" .. (zones or "")
+    if npcCache[key] ~= nil then return npcCache[key] or nil end
+    if nameIndex ~= true then StartNameIndex() return nil end
+    local npc = QuestieNpc()
+    local want = {}
+    for z in (zones or ""):gmatch("[^;]+") do want[CleanZone(z)] = true end
+    local ids
+    for _, n in ipairs(NameVariants(name)) do
+        local ok, got = pcall(npc.IdsByName, n)
+        if ok and type(got) == "table" and #got > 0 then ids = got break end
+    end
+    local best, first
+    for _, id in ipairs(ids or {}) do
+        first = first or id
+        local ok, spawns = pcall(npc.spawns, id)
+        for area in pairs(ok and type(spawns) == "table" and spawns or {}) do
+            local info = C_Map and C_Map.GetAreaInfo and C_Map.GetAreaInfo(area)
+            local zone = type(info) == "table" and info.name or info
+            if want[zone] then best = id break end
+        end
+        if best then break end
+    end
+    local id = best or first
+    local found = false
+    if id then
+        local ok, rank = pcall(npc.rank, id)
+        rank = ok and tonumber(rank) or 0
+        found = { id = id, rare = rank == 2 or rank == 4, elite = rank == 1 or rank == 2 }  -- (Classic ranks)
+    end
+    npcCache[key] = found
+    return found or nil
+end
+
 -- How far a beast is from you (world units; another continent counts as very far, an unknown place furthest).
 local FAR, UNKNOWN = 1e6, 2e6
 local function Distance(me, b)
@@ -958,8 +997,8 @@ local function BuildHeader(c)
     bar:SetSize(210, 14)
     bar:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
     bar:SetBackdropColor(0.08, 0.08, 0.08, 0.9)
-    bar:SetBackdropBorderColor(GOLD[1], GOLD[2], GOLD[3], 0.45)
-    bar.used = Tex(bar, "ARTWORK", 0.62, 0.5, 0.22, 1)
+    ns.Look.Accent(bar, 0.5)
+    bar.used = ns.Look.Accent(Tex(bar, "ARTWORK"), 1, 0.7)
     bar.used:SetPoint("TOPLEFT", 1, -1)
     bar.used:SetPoint("BOTTOMLEFT", 1, 1)
     bar.prev = Tex(bar, "ARTWORK", COLORS.teach[1], COLORS.teach[2], COLORS.teach[3], 0.85)
@@ -1014,6 +1053,7 @@ local function BuildList(c)
         box = CreateFrame("Frame", nil, c)
         Tex(box, "BACKGROUND", 0, 0, 0, 0.35):SetAllPoints()
     end
+    if box.Bg then box.Bg:SetAlpha(0.55) end
     box:SetPoint("TOPRIGHT", win, "TOPRIGHT", -6, -24)
     box:SetPoint("BOTTOMRIGHT", win, "BOTTOMRIGHT", -6, 26)
     box:SetWidth(LIST_W + 12)
@@ -1053,7 +1093,7 @@ local function BuildList(c)
         local row = CreateFrame("Button", nil, list)
         row:SetSize(LIST_W, ROW_H)
         row:SetPoint("TOPLEFT", 0, -TAB_H - (i - 1) * ROW_H)
-        row.sel = Tex(row, "BACKGROUND", GOLD[1], GOLD[2], GOLD[3], 0.18)
+        row.sel = ns.Look.Accent(Tex(row, "BACKGROUND"), 0.22)
         row.sel:SetAllPoints()
         row:SetHighlightTexture(WHITE)
         row:GetHighlightTexture():SetVertexColor(1, 1, 1, 0.06)
@@ -1128,7 +1168,7 @@ local function BuildDetail(c)
         local row = CreateFrame("Button", nil, d)
         row:SetSize(dw, 14)
         row:SetPoint("TOPLEFT", 0, top - 13 - (i - 1) * 14)
-        row.sel = Tex(row, "BACKGROUND", GOLD[1], GOLD[2], GOLD[3], 0.15)
+        row.sel = ns.Look.Accent(Tex(row, "BACKGROUND"), 0.2)
         row.sel:SetAllPoints()
         row:SetHighlightTexture(WHITE)
         row:GetHighlightTexture():SetVertexColor(1, 1, 1, 0.06)
@@ -1185,6 +1225,11 @@ local function BuildDetail(c)
     for i = 1, TEACHER_ROWS do
         local row = CreateFrame("Frame", nil, d.tArea)
         row:SetSize(dw, TEACHER_H)
+        row:EnableMouse(true)
+        row:SetScript("OnEnter", function(self)
+            if self.beast and not self.beast.trainer and ns.BeastModel then ns.BeastModel:Show(self, self.beast) end
+        end)
+        row:SetScript("OnLeave", function() if ns.BeastModel then ns.BeastModel:Hide() end end)
         row:SetPoint("TOPLEFT", 0, -(i - 1) * TEACHER_H)
         row.band = Tex(row, "BACKGROUND", 1, 1, 1, (i % 2 == 0) and 0.04 or 0)
         row.band:SetAllPoints()
@@ -1227,6 +1272,7 @@ local function BuildDetail(c)
     end
     d.tNote = Text(d, "GameFontHighlightSmall", dw)
     d.tNote:SetPoint("BOTTOMLEFT", 0, 0)
+    d.wide = { d.name, d.sub, d.desc, d.status, d.tHead, d.tHeader, d.tNote }
     d.tNote:SetWordWrap(false)
     Paint(d.tNote, DIM)
 end
@@ -1290,7 +1336,7 @@ local function ShowFinds()
         box:EnableMouse(true)
         box:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
         box:SetBackdropColor(0.05, 0.05, 0.06, 0.98)
-        box:SetBackdropBorderColor(GOLD[1], GOLD[2], GOLD[3], 0.6)
+        ns.Look.Accent(box, 0.6)
         local title = Text(box, "GameFontNormal")
         title:SetPoint("TOPLEFT", 12, -10)
         title:SetText("Taming finds Petopia doesn't list")
@@ -1360,6 +1406,8 @@ local function Build()
     c:SetAllPoints()
     c:SetFrameLevel((win.Inset and win.Inset:GetFrameLevel() or win:GetFrameLevel()) + 3)
     win.content = c
+    if win.Inset and win.Inset.Bg then win.Inset.Bg:SetAlpha(0.55) end
+    if win.Inset or win.CloseButton then ns.Look.Themed(win) end
     BuildHeader(c)
     BuildList(c)
     BuildDetail(c)
@@ -1367,7 +1415,8 @@ local function Build()
     -- the bottom bar: thanks to Petopia, and its link (click: a box to copy it from; the game can't open web pages)
     local finds = Button(c, "Report finds", 130, function() ShowFinds() end)
     finds:SetHeight(18)
-    finds:SetPoint("BOTTOMLEFT", 10, 3)
+    -- the bottom bar's middle: 14 up from the frame's bottom edge (its inset ends at 26)
+    finds:SetPoint("LEFT", c, "BOTTOMLEFT", 24, 14)    -- (room for the resize grip when docked on the left)
     finds:SetScript("OnEnter", function(self)
         ShowTip(self, "Taming finds", "Beasts you tamed knew ranks that Petopia doesn't list for them. "
             .. "Click to copy a short report, to paste on " .. REPORT_WHERE .. ".")
@@ -1375,14 +1424,24 @@ local function Build()
     finds:SetScript("OnLeave", function() GameTooltip:Hide() end)
     finds:Hide()
     win.findsBtn = finds
+    local browse = Button(c, "Bestiary", 112, function() if ns.Browser then ns.Browser:Toggle() end end)
+    browse:SetHeight(18)
+    browse:SetPoint("RIGHT", c, "BOTTOMRIGHT", -24, 14)  -- (room for the resize grip)
+    browse:SetScript("OnEnter", function(self)
+        ShowTip(self, "Bestiary", "Tameable beasts and rares by family and level: a 3D model, where they are, and the ranks they teach.")
+    end)
+    browse:SetScript("OnLeave", function() GameTooltip:Hide() end)
     local credit = CreateFrame("Button", nil, c)
-    credit:SetPoint("BOTTOMLEFT", 146, 4)
-    credit:SetPoint("BOTTOMRIGHT", -12, 4)
+    credit:SetPoint("LEFT", c, "BOTTOMLEFT", 160, 14)
+    credit:SetPoint("RIGHT", browse, "LEFT", -6, 0)
     credit:SetHeight(16)
-    local note = Text(credit, "GameFontNormalSmall", W - 160)
-    note:SetPoint("CENTER")
-    note:SetText("Thank you to Petopia Forever for the ability and taming data · |cff8fc3ffwww.wow-petopia.com/forever|r")
-    credit:SetScript("OnEnter", function(self) ShowTip(self, "Petopia Forever", "Click to copy the link.") end)
+    local note = Text(credit, "GameFontNormalSmall")
+    note:SetPoint("LEFT")
+    note:SetPoint("RIGHT")
+    note:SetJustifyH("CENTER")
+    note:SetWordWrap(false)
+    note:SetText("Thank you to |cff8fc3ffPetopia Forever|r for the ability and taming data")
+    credit:SetScript("OnEnter", function(self) ShowTip(self, "Petopia Forever", PETOPIA_URL .. "\nClick to copy the link.") end)
     credit:SetScript("OnLeave", function() GameTooltip:Hide() end)
     credit:SetScript("OnClick", function()
         if not win.linkBox then
@@ -1392,7 +1451,7 @@ local function Build()
             box:SetFrameLevel(win:GetFrameLevel() + 20)
             box:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
             box:SetBackdropColor(0.05, 0.05, 0.06, 0.98)
-            box:SetBackdropBorderColor(GOLD[1], GOLD[2], GOLD[3], 0.6)
+            ns.Look.Accent(box, 0.6)
             local hint = Text(box, "GameFontNormalSmall")
             hint:SetPoint("TOPLEFT", 10, -7)
             hint:SetText("Ctrl+C to copy, then paste it in your browser. Esc closes this.")
@@ -1401,10 +1460,12 @@ local function Build()
             eb:SetPoint("BOTTOMLEFT", 16, 8)
             eb:SetAutoFocus(false)
             eb:SetScript("OnEscapePressed", function() box:Hide() end)
-            eb:SetScript("OnEditFocusLost", function() box:Hide() end)
             eb:SetScript("OnTextChanged", function(self, user)
                 if user then self:SetText(PETOPIA_URL); self:HighlightText() end
             end)
+            local close = CreateFrame("Button", nil, box, "UIPanelCloseButton")
+            close:SetSize(22, 22)
+            close:SetPoint("TOPRIGHT", 1, 1)
             box.eb = eb
             win.linkBox = box
         end
@@ -1416,18 +1477,117 @@ local function Build()
     win:Hide()
 end
 
+-- The details pane takes any width past the default; the ability list keeps its own.
+local function LayoutWidth()
+    local d = win.detail
+    if not d then return end
+    local dw = math.floor((win:GetWidth() or W) - LIST_W - 46)
+    local extra = math.max(0, dw - (W - LIST_W - 46))
+    for _, w in ipairs(d.wide) do w:SetWidth(dw) end
+    d.name:SetWidth(dw - 40); d.sub:SetWidth(dw - 40); d.desc:SetWidth(dw - 40)
+    for _, row in ipairs(d.ranks) do row:SetWidth(dw) end
+    -- the ability list: as many rows as fit its inset (less the tabs and padding)
+    win.visRows = math.max(5, math.min(ROWS, math.floor(((win:GetHeight() or H) - 24 - 26 - TAB_H - 8) / ROW_H)))
+    -- the beast grid: Beast and Zone share the extra width
+    local beastW = 150 + math.floor(extra * 0.35)
+    local cols = d.tCols
+    cols[1].w = beastW
+    cols[2].x = beastW + 4
+    cols[3].x = cols[2].x + 80
+    cols[4].x = cols[3].x + 52
+    cols[4].w = dw - cols[4].x - 102
+    for _, col in ipairs(cols) do
+        col.head:SetWidth(col.w)
+        col.head:ClearAllPoints()
+        col.head:SetPoint("LEFT", col.x, 0)
+    end
+    for _, row in ipairs(d.teachers) do
+        row:SetWidth(dw)
+        for k, col in ipairs(cols) do
+            local fs = row.cells[k]
+            fs:SetWidth(col.w - 4)
+            fs:ClearAllPoints()
+            fs:SetPoint("LEFT", col.x + 3, 0)
+        end
+    end
+    Training:PaintPoints()
+end
+
+local function BuildGrip()
+    local grip = CreateFrame("Button", nil, win)
+    grip:SetSize(16, 16)
+    grip:SetFrameLevel(win:GetFrameLevel() + 20)
+    grip.tex = grip:CreateTexture(nil, "OVERLAY")
+    grip.tex:SetAllPoints()
+    grip.tex:SetTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up")
+    local hl = grip:CreateTexture(nil, "HIGHLIGHT")
+    hl:SetAllPoints()
+    hl:SetTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Highlight")
+    grip:SetPoint("BOTTOMRIGHT", -4, 4)
+    -- drag the outer corner: wider, and taller or shorter (the panel stays docked by its top to Blizzard's
+    -- window); double-click it to go back to the default size, matching Blizzard's window
+    grip:SetScript("OnMouseDown", function(self)
+        local scale = win:GetEffectiveScale()
+        local x0, y0 = GetCursorPosition()
+        self.startX, self.startY = x0 / scale, y0 / scale
+        self.startW, self.startH = win:GetWidth(), win:GetHeight()
+        self:SetScript("OnUpdate", function()
+            local x, y = GetCursorPosition()
+            x, y = x / scale, y / scale
+            local dx = win.leftSide and (self.startX - x) or (x - self.startX)
+            local w = math.floor(math.max(W, math.min(MAX_W, self.startW + dx)))
+            local h = math.floor(math.max(MIN_H, math.min(MAX_H, self.startH + (self.startY - y))))
+            if w ~= math.floor(win:GetWidth() + 0.5) or h ~= math.floor(win:GetHeight() + 0.5) then
+                win:SetSize(w, h)
+                LayoutWidth()
+                Refresh()
+            end
+        end)
+    end)
+    grip:SetScript("OnMouseUp", function(self)
+        self:SetScript("OnUpdate", nil)
+        ns.db.trainWidth = math.floor(win:GetWidth() + 0.5)
+        ns.db.trainHeight = math.floor(win:GetHeight() + 0.5)
+    end)
+    grip:SetScript("OnDoubleClick", function()
+        ns.db.trainWidth, ns.db.trainHeight = nil, nil
+        win:SetWidth(W)
+        if win.dockedTo then win:SetHeight(win.dockedTo:GetHeight() or H) end
+        LayoutWidth()
+        Refresh()
+    end)
+    grip:SetScript("OnEnter", function(self)
+        ShowTip(self, "Resize", "Drag to resize. Double-click to go back to the default size.")
+    end)
+    grip:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    win.grip = grip
+end
+
 -- Beside Blizzard's window: on its right, or its left when there's no room.
 local function Dock(f)
     win:ClearAllPoints()
     win:SetFrameStrata(f:GetFrameStrata())
     local right = f:GetRight()
     local screen = UIParent:GetRight()
-    if right and screen and right * f:GetEffectiveScale() / UIParent:GetEffectiveScale() + W + 4 > screen then
+    local width = win:GetWidth() or W
+    win.leftSide = right and screen and right * f:GetEffectiveScale() / UIParent:GetEffectiveScale() + width + 4 > screen
+    if win.leftSide then
         win:SetPoint("TOPRIGHT", f, "TOPLEFT", -2, 0)
-        win:SetPoint("BOTTOMRIGHT", f, "BOTTOMLEFT", -2, 0)
     else
         win:SetPoint("TOPLEFT", f, "TOPRIGHT", 2, 0)
-        win:SetPoint("BOTTOMLEFT", f, "BOTTOMRIGHT", 2, 0)
+    end
+    win.dockedTo = f
+    local saved = tonumber(ns.db.trainHeight)
+    win:SetHeight(saved and math.max(MIN_H, math.min(MAX_H, saved)) or f:GetHeight() or H)
+    if win.grip then
+        win.grip:ClearAllPoints()
+        if win.leftSide then
+            win.grip:SetPoint("BOTTOMLEFT", 4, 4)
+            win.grip.tex:SetTexCoord(1, 0, 0, 1)
+        else
+            win.grip:SetPoint("BOTTOMRIGHT", -4, 4)
+            win.grip.tex:SetTexCoord(0, 1, 0, 1)
+        end
     end
 end
 
@@ -1449,9 +1609,10 @@ local function FillList(level, free)
         local known = KnownAbility(e) and true or false
         if filter == "both" or (filter == "known") == known then shown[#shown + 1] = e end
     end
-    offset = math.max(0, math.min(offset, #shown - ROWS))
+    local fit = win.visRows or 14
+    offset = math.max(0, math.min(offset, #shown - fit))
     for i, row in ipairs(win.rows) do
-        local e = shown[i + offset]
+        local e = i <= fit and shown[i + offset]
         if e then
             row.en = e.en
             row.icon:SetTexture(e.icon)
@@ -1684,6 +1845,7 @@ local function FillDetail(e, level, free)
             Paint(row.cells[2], DIM)
             Paint(row.cells[4], DIM)
             row.pin.beast = b
+            row.beast = b
             row.pin:SetShown(b.m and b.x and true or false)
             PaintPin(row.pin)
             row:Show()
@@ -1797,8 +1959,8 @@ local function Mark(n)
     if not m then
         m = CreateFrame("Frame", nil, UIParent, "BackdropTemplate")
         m:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
-        m:SetBackdropColor(GOLD[1], GOLD[2], GOLD[3], 0.12)
-        m:SetBackdropBorderColor(GOLD[1], GOLD[2], GOLD[3], 0.9)
+        ns.Look.Accent(m, 0.12, 1, true)
+        ns.Look.Accent(m, 0.9)
         m:EnableMouse(false)
         marks[n] = m
     end
@@ -1865,12 +2027,19 @@ local function Open()
     local f = BlizzardFrame()
     if not f then return end
     if not win then Build() end
+    if not win.grip then
+        BuildGrip()
+        local saved = tonumber(ns.db.trainWidth)
+        if saved then win:SetWidth(math.max(W, math.min(MAX_W, saved))) end
+    end
+    LayoutWidth()
     HookSelection()
     if not hideHooked[f] then
         hideHooked[f] = true
         f:HookScript("OnHide", function() if win then win:Hide() end end)
     end
     Dock(f)
+    LayoutWidth()          -- (again: the height is set by Dock)
     win:Show()
     Refresh()
     FollowSelection()
@@ -2133,3 +2302,15 @@ function Training:Init()
         end
     end
 end
+
+-------------------------------------------------------------------------------
+-- For the Beast Browser (Browser.lua) and the model tooltip
+-------------------------------------------------------------------------------
+ns.TrainingAPI = {
+    byEN = byEN, LocalName = LocalName, SpellIcon = SpellIcon, Knows = Knows, FamilyHas = FamilyHas,
+    RankSources = RankSources, BeastSpot = BeastSpot, BeastNpc = BeastNpc, StartNameIndex = StartNameIndex,
+    NameIndexReady = function() return nameIndex == true end, HasQuestie = function() return QuestieNpc() ~= nil end,
+    Pin = Pin, IsPinned = IsPinned, OpenMapAt = OpenMapAt, Distance = Distance, MyPlace = MyPlace,
+    ZoneLabel = ZoneLabel, ZonePlaces = ZonePlaces, CleanZone = CleanZone, PetFamilyEN = PetFamilyEN,
+    ShowTip = ShowTip, Call = Call,
+}
