@@ -752,6 +752,138 @@ local function PetTrainers()
     return trainers
 end
 
+-- Petopia gives a beast's zone, not where it stands; QuestieDB knows its spawns, found by name. QuestieDB's name index
+-- is built once, a batch at a time (BuildNameIndexAsync), the first time the panel needs it; until it's ready the
+-- rows have no Map button, and the panel refreshes when it is.
+local nameIndex                      -- nil: not started; "building"; true: ready; false: unavailable
+local spotCache = {}
+local function StartNameIndex()
+    if nameIndex ~= nil then return end
+    local npc = QuestieNpc()
+    if not (npc and type(npc.IdsByName) == "function" and type(npc.spawns) == "function") then
+        nameIndex = false
+        return
+    end
+    if type(npc.BuildNameIndexAsync) ~= "function" then nameIndex = true return end
+    nameIndex = "building"
+    local co = coroutine.create(function() npc.BuildNameIndexAsync(250) end)
+    local f = CreateFrame("Frame")
+    f:SetScript("OnUpdate", function(self)
+        local ok = coroutine.resume(co)
+        if ok and coroutine.status(co) ~= "dead" then return end
+        self:SetScript("OnUpdate", nil)
+        nameIndex = ok and true or false
+        if nameIndex and Refresh then Refresh() end
+    end)
+end
+
+local function CleanZone(z)
+    return (z:gsub("^%s+", ""):gsub("%s+$", ""):gsub("%s*%(%a+%)$", ""))
+end
+
+-- Dungeon and raid entrances by name ({ m, x, y } on the zone map outside), from the game's own map data.
+local entrances
+local function DungeonEntrance(name)
+    if not entrances then
+        entrances = {}
+        local get = C_EncounterJournal and C_EncounterJournal.GetDungeonEntrancesForMap
+        if type(get) == "function" then
+            for _, at in pairs(ZonePlaces()) do
+                local ok, list = pcall(get, at.map)
+                for _, e in ipairs(ok and type(list) == "table" and list or {}) do
+                    local x, y = XY(e.position)
+                    if type(e.name) == "string" and x and not entrances[e.name] then
+                        entrances[e.name] = { m = at.map, x = x, y = y }
+                    end
+                end
+            end
+        end
+    end
+    return entrances[name]
+end
+
+-- A zone list for the grid: "Blackrock Spire (Dungeon)" shows as the map's dungeon icon and the name.
+local ZONE_ICONS = { Dungeon = "|A:Dungeon:13:13|a ", Raid = "|A:Raid:13:13|a " }
+local function ZoneLabel(zones)
+    if not zones then return "?" end
+    local parts = {}
+    for z in zones:gmatch("[^;]+") do
+        local kind = z:match("%((%a+)%)%s*$")
+        parts[#parts + 1] = (ZONE_ICONS[kind] or "") .. CleanZone(z)
+    end
+    return #parts > 0 and table.concat(parts, ", ") or zones
+end
+
+-- QuestieDB matches names exactly, and Petopia's capitals can differ from the game's (Rak'Shiri / Rak'shiri).
+local function NameVariants(name)
+    local out, seen = {}, {}
+    local function add(n) if not seen[n] then seen[n] = true; out[#out + 1] = n end end
+    add(name)
+    add((name:gsub("([%-'])(%a)", function(p, c) return p .. c:lower() end)))
+    add((name:gsub("([%-'])(%a)", function(p, c) return p .. c:upper() end)))
+    add((name:gsub("(%a)(%a*)", function(a, b) return a:upper() .. b:lower() end)))
+    return out
+end
+
+-- The beasts known to teach a rank: Petopia's list, then the finds Beast Commander's players reported (TamingExtra),
+-- as { n, f, l, z, x, y (0-100, finds only), find = true }.
+local function RankSources(en, rank)
+    local out, seen = {}, {}
+    local function add(list, find)
+        for _, t in ipairs(list or {}) do
+            local key = type(t[1]) == "string" and t[1]:lower()
+            if key and not seen[key] then
+                seen[key] = true
+                out[#out + 1] = { n = t[1], f = t[2], l = t[3], z = t[4], x = t[5], y = t[6], find = find }
+            end
+        end
+    end
+    add(ns.TamingSources and ns.TamingSources[en] and ns.TamingSources[en][rank], false)
+    add(ns.TamingExtra and ns.TamingExtra[en] and ns.TamingExtra[en][rank], true)
+    return out
+end
+
+-- Where a beast Petopia lists can be found: { m, x, y } for one of its spawns in a zone Petopia names, or nil.
+-- Beasts inside a dungeon or raid get its entrance.
+local function BeastSpot(name, zones)
+    local key = name .. "|" .. (zones or "")
+    if spotCache[key] ~= nil then return spotCache[key] or nil end
+    for z in (zones or ""):gmatch("[^;]+") do
+        if z:find("%((Dungeon)%)") or z:find("%((Raid)%)") then
+            local at = DungeonEntrance(CleanZone(z))
+            if at then spotCache[key] = at return at end
+        end
+    end
+    if nameIndex ~= true then StartNameIndex() return nil end
+    local npc = QuestieNpc()
+    local want, any = {}, false
+    for z in (zones or ""):gmatch("[^;]+") do want[CleanZone(z)] = true; any = true end
+    local places = ZonePlaces()
+    local ids
+    for _, n in ipairs(NameVariants(name)) do
+        local ok, got = pcall(npc.IdsByName, n)
+        if ok and type(got) == "table" and #got > 0 then ids = got break end
+    end
+    local found
+    for _, id in ipairs(ids or {}) do
+        local ok2, spawns = pcall(npc.spawns, id)
+        for area, spots in pairs(ok2 and type(spawns) == "table" and spawns or {}) do
+            local info = C_Map and C_Map.GetAreaInfo and C_Map.GetAreaInfo(area)
+            local zone = type(info) == "table" and info.name or info
+            local at = type(zone) == "string" and places[zone]
+            local spot = type(spots) == "table" and spots[1]
+            -- (a name can belong to other creatures elsewhere: only a zone Petopia names counts, when it names one)
+            if at and spot and tonumber(spot[1]) and spot[1] >= 0 and (want[zone] or not any) then
+                found = { m = at.map, x = spot[1] / 100, y = spot[2] / 100 }
+                break
+            end
+        end
+        if found then break end
+    end
+    spotCache[key] = found or false
+    return found
+end
+
 -- How far a beast is from you (world units; another continent counts as very far, an unknown place furthest).
 local FAR, UNKNOWN = 1e6, 2e6
 local function Distance(me, b)
@@ -1099,6 +1231,107 @@ local function BuildDetail(c)
     Paint(d.tNote, DIM)
 end
 
+-------------------------------------------------------------------------------
+-- Taming finds: beasts you tamed that knew a rank Petopia doesn't list them for. The game can't send anything
+-- over the internet, so the panel offers them as text to copy and paste where the author collects them.
+-------------------------------------------------------------------------------
+local REPORT_WHERE = "the Beast Commander Discord, #feature-requests (link on the CurseForge page)"
+
+-- { { n, f, l, z, at, ranks = { "Prowl 3", ... } }, ... }, newest tame data first; empty on non-English clients
+-- (Petopia's names are English, so every beast would look new there).
+local function Finds()
+    local out, byName = {}, {}
+    if not (GetLocale and GetLocale():find("^en")) then return out end
+    for en, ranks in pairs(ns.db.teachers or {}) do
+        local a = byEN[en]
+        if not (a and a.trainer) then
+            for rank, list in pairs(ranks) do
+                local known = {}
+                for _, t in ipairs(RankSources(en, rank)) do
+                    known[t.n:lower()] = true              -- (capitals differ: Rak'Shiri / Rak'shiri)
+                end
+                for _, b in ipairs(list) do
+                    if type(b.n) == "string" and not known[b.n:lower()] then
+                        local f = byName[b.n]
+                        if not f then
+                            f = { n = b.n, f = b.f, l = b.l, z = b.z, ranks = {} }
+                            if b.x and b.y then f.at = ("%.1f, %.1f"):format(b.x * 100, b.y * 100) end
+                            byName[b.n] = f
+                            out[#out + 1] = f
+                        end
+                        f.ranks[#f.ranks + 1] = ("%s %d"):format(en, rank)
+                    end
+                end
+            end
+        end
+    end
+    table.sort(out, function(x, y) return x.n < y.n end)
+    for _, f in ipairs(out) do table.sort(f.ranks) end
+    return out
+end
+
+local function FindsReport(finds)
+    local lines = { ("Beast Commander taming finds (v%s): beast | family | level | zone, where | ranks it knew")
+        :format(ns.version or "?") }
+    for _, f in ipairs(finds) do
+        lines[#lines + 1] = ("%s | %s | %s | %s%s | %s"):format(f.n, f.f or "?", tostring(f.l or "?"), f.z or "?",
+            f.at and (" " .. f.at) or "", table.concat(f.ranks, ", "))
+    end
+    return table.concat(lines, "\n")
+end
+
+local function ShowFinds()
+    local finds = Finds()
+    if not win.findsBox then
+        local box = CreateFrame("Frame", nil, win, "BackdropTemplate")
+        box:SetSize(560, 220)
+        box:SetPoint("CENTER")
+        box:SetFrameLevel(win:GetFrameLevel() + 30)
+        box:EnableMouse(true)
+        box:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
+        box:SetBackdropColor(0.05, 0.05, 0.06, 0.98)
+        box:SetBackdropBorderColor(GOLD[1], GOLD[2], GOLD[3], 0.6)
+        local title = Text(box, "GameFontNormal")
+        title:SetPoint("TOPLEFT", 12, -10)
+        title:SetText("Taming finds Petopia doesn't list")
+        local hint = Text(box, "GameFontHighlightSmall", 536)
+        hint:SetPoint("TOPLEFT", 12, -30)
+        hint:SetText("Thank you! Ctrl+C to copy, then paste it on " .. REPORT_WHERE
+            .. ". Finds that check out are added for everyone in the next version. Esc closes this.")
+        local close = CreateFrame("Button", nil, box, "UIPanelCloseButton")
+        close:SetPoint("TOPRIGHT", 2, 2)
+        local scroll = CreateFrame("ScrollFrame", nil, box, "UIPanelScrollFrameTemplate")
+        scroll:SetPoint("TOPLEFT", 12, -62)
+        scroll:SetPoint("BOTTOMRIGHT", -30, 10)
+        local eb = CreateFrame("EditBox", nil, scroll)
+        eb:SetMultiLine(true)
+        eb:SetFontObject("GameFontHighlightSmall")
+        eb:SetWidth(510)
+        eb:SetAutoFocus(false)
+        eb:SetScript("OnEscapePressed", function() box:Hide() end)
+        eb:SetScript("OnTextChanged", function(self, user)
+            if user then self:SetText(box.text or ""); self:HighlightText() end
+        end)
+        scroll:SetScrollChild(eb)
+        box.eb = eb
+        win.findsBox = box
+    end
+    local box = win.findsBox
+    box.text = FindsReport(finds)
+    box:Show()
+    box.eb:SetText(box.text)
+    box.eb:SetFocus()
+    box.eb:HighlightText()
+end
+
+-- The "Report finds (N)" button in the bottom bar: shown only when there's something to report.
+function Training.PaintFinds()
+    if not (win and win.findsBtn) then return end
+    local n = #Finds()
+    win.findsBtn:SetShown(n > 0)
+    win.findsBtn:SetText(("Report finds (%d)"):format(n))
+end
+
 local function Build()
     -- ButtonFrameTemplate: Blizzard's trainer window frame (title bar, portrait, inset, bottom bar)
     local ok, f = pcall(CreateFrame, "Frame", "BeastCommanderTraining", UIParent, "ButtonFrameTemplate")
@@ -1132,11 +1365,21 @@ local function Build()
     BuildDetail(c)
     BuildModel(win.detail)
     -- the bottom bar: thanks to Petopia, and its link (click: a box to copy it from; the game can't open web pages)
+    local finds = Button(c, "Report finds", 130, function() ShowFinds() end)
+    finds:SetHeight(18)
+    finds:SetPoint("BOTTOMLEFT", 10, 3)
+    finds:SetScript("OnEnter", function(self)
+        ShowTip(self, "Taming finds", "Beasts you tamed knew ranks that Petopia doesn't list for them. "
+            .. "Click to copy a short report, to paste on " .. REPORT_WHERE .. ".")
+    end)
+    finds:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    finds:Hide()
+    win.findsBtn = finds
     local credit = CreateFrame("Button", nil, c)
-    credit:SetPoint("BOTTOMLEFT", 12, 4)
+    credit:SetPoint("BOTTOMLEFT", 146, 4)
     credit:SetPoint("BOTTOMRIGHT", -12, 4)
     credit:SetHeight(16)
-    local note = Text(credit, "GameFontNormalSmall", W - 24)
+    local note = Text(credit, "GameFontNormalSmall", W - 160)
     note:SetPoint("CENTER")
     note:SetText("Thank you to Petopia Forever for the ability and taming data · |cff8fc3ffwww.wow-petopia.com/forever|r")
     credit:SetScript("OnEnter", function(self) ShowTip(self, "Petopia Forever", "Click to copy the link.") end)
@@ -1390,9 +1633,15 @@ local function FillDetail(e, level, free)
         beasts[#beasts + 1] = { n = b.n, l = b.l, z = b.z, m = b.m, x = b.x, y = b.y, unknown = #mine == 0 }
         seenName[b.n] = true
     end
-    local listed = (not e.trainer) and ns.TamingSources and ns.TamingSources[e.en] and ns.TamingSources[e.en][selRank] or {}
+    local listed = (not e.trainer) and RankSources(e.en, selRank) or {}
     for _, t in ipairs(listed) do
-        if not seenName[t[1]] then beasts[#beasts + 1] = { n = t[1], f = t[2], l = t[3], z = t[4] } end
+        if not seenName[t.n] then
+            -- a find comes with where it was tamed; otherwise one of its spawns, from QuestieDB
+            local place = t.x and ZonePlaces()[CleanZone(t.z or "")]
+            local at = place and { m = place.map, x = t.x / 100, y = t.y / 100 } or BeastSpot(t.n, t.z)
+            beasts[#beasts + 1] = { n = t.n, f = t.f, l = t.l, z = t.z, m = at and at.m, x = at and at.x,
+                y = at and at.y, find = t.find }
+        end
     end
     for _, b in ipairs(beasts) do
         local lo, hi = tostring(b.l or ""):match("^(%d+)%-?(%d*)$")
@@ -1426,11 +1675,12 @@ local function FillDetail(e, level, free)
     for i = 1, fit do
         local row, b = d.teachers[i], beasts[i + d.tOffset]
         if b then
-            row.cells[1]:SetText(b.n .. (b.unknown and " |cffa8a294(rank ?)|r" or ""))
+            row.cells[1]:SetText(b.n .. (b.unknown and " |cffa8a294(rank ?)|r" or "")
+                .. (b.find and " |cff8fc3ff*|r" or ""))
             row.cells[2]:SetText(b.f or "–")
             row.cells[3]:SetText(b.l or "?")
             Paint(row.cells[3], b.high and { 1, 0.38, 0.38 } or { 1, 1, 1 })
-            row.cells[4]:SetText(b.z or "?")
+            row.cells[4]:SetText(ZoneLabel(b.z))
             Paint(row.cells[2], DIM)
             Paint(row.cells[4], DIM)
             row.pin.beast = b
@@ -1441,19 +1691,24 @@ local function FillDetail(e, level, free)
     end
     local how = e.trainer and "Buy the rank from one, then teach it here."
         or "Tame one and let it use the ability once; then you know the rank."
+    for _, b in ipairs(beasts) do
+        if b.find then how = how .. " |cff8fc3ff*|r reported by players." break end
+    end
     if #beasts > fit then
         d.tNote:SetText(("%d–%d of %d, scroll for more. %s"):format(d.tOffset + 1,
             math.min(#beasts, d.tOffset + fit), #beasts, how))
     elseif #beasts > 0 then
         d.tNote:SetText(how)
     else
-        d.tNote:SetText("No beast known to teach this rank.")
+        d.tNote:SetText(e.trainer and "No pet trainer found for this rank."
+            or "Petopia doesn't know a beast that teaches this rank yet (often new Forever ranks).")
     end
 end
 
 Refresh = function()
     if not (win and win:IsShown()) then return end
     model = Model()
+    Training.PaintFinds()
     local level = R(UnitLevel("pet"))
     local total, used = TrainingPoints()
     local free = total and (total - used) or nil

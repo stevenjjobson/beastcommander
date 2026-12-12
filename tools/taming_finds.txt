@@ -1,0 +1,5 @@
+# Taming finds that Petopia doesn't list, checked and added for everyone (TamingExtra.lua).
+# One line per beast, exactly as Beast Commander's "Report finds" box writes it:
+#   beast | family | level | zone[ x, y] | Ability rank, Ability rank
+# Lines starting with # are notes. After editing, run:  python -I tools/make_taming_extra.py
+# Only add a find once it checks out (the beast exists there, the family can learn the ability).

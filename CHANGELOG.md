@@ -1,5 +1,13 @@
 # Beast Commander
 
+## 0.26.1
+
+- Training panel: beasts from Petopia's lists now have Map buttons too, pinning one of the beast's spawns in the zone Petopia names (found in QuestieDB, when it's installed). The first time the panel opens after logging in, the pins appear after a moment while QuestieDB indexes creature names.
+- Beasts inside a dungeon or raid pin its entrance. Names whose capitals differ between Petopia and the game (Rak'Shiri) are still found.
+- The taming grid marks a dungeon or raid zone with the map's dungeon or raid icon instead of "(Dungeon)".
+- Taming finds: when a beast you tamed knew a rank that Petopia doesn't list it for, a "Report finds" button appears in the training panel's bottom bar. It gives a short report to copy and paste on the Beast Commander Discord, so the find can be added for everyone. (English clients only, since Petopia's names are English.)
+- Finds that check out ship in TamingExtra.lua (built from tools/taming_finds.txt by tools/make_taming_extra.py, which takes the report lines as they're pasted). The panel lists them after Petopia's beasts, marked with a blue *, with a map pin where they were tamed.
+
 ## 0.26.0
 
 - Your pet lets you know when it's getting hungry: when its happiness drops, it plays a sound for its family, at most once a minute. Every family has one: bats chirp, bears growl, boars grunt, birds of prey hoot or cry, carrion birds call, cats roar, crabs click, crocolisks chirp, foxes call, gorillas roar, hyenas laugh, raptors screech, scorpids click, spiders squeak, tallstriders squawk, turtles and wind serpents hiss, wolves whimper.
