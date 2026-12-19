@@ -90,18 +90,18 @@ local function Button(parent, text, w, onClick)
     local b = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
     b:SetSize(w or 120, 22)
     b:SetText(text)
-    if onClick then b:SetScript("OnClick", onClick) end
+    if onClick then ns.Script(b, "OnClick", "Options: OnClick", onClick) end
     return b
 end
 
 local function Tip(widget, title, tip)
-    widget:SetScript("OnEnter", function(self)
+    ns.Script(widget, "OnEnter", "Options: OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
         GameTooltip:SetText(title, 1, 1, 1)
         GameTooltip:AddLine(tip, nil, nil, nil, true)
         GameTooltip:Show()
     end)
-    widget:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    ns.Script(widget, "OnLeave", "Options: OnLeave", function() GameTooltip:Hide() end)
 end
 
 local function Checkbox(parent, y, text, get, set, tip)
@@ -110,7 +110,7 @@ local function Checkbox(parent, y, text, get, set, tip)
     cb:SetPoint("TOPLEFT", 12, y)
     local lbl = Label(parent, text)
     lbl:SetPoint("LEFT", cb, "RIGHT", 4, 0)
-    cb:SetScript("OnClick", function(self)
+    ns.Script(cb, "OnClick", "Options: OnClick", function(self)
         if set(self:GetChecked() and true or false) == false then self:SetChecked(get() and true or false) end
     end)
     if tip then Tip(cb, text, tip) end
@@ -132,7 +132,7 @@ local function Cycle(parent, y, text, values, get, set)
         end
     end
     b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-    b:SetScript("OnClick", function(_, button)
+    ns.Script(b, "OnClick", "Options: OnClick", function(_, button)
         local vals, cur, idx = values(), get(), 0
         if #vals == 0 then return end
         for i, v in ipairs(vals) do if v[1] == cur then idx = i end end
@@ -176,13 +176,27 @@ local function Stepper(parent, y, text, min, max, step, get, set, fmt)
     local plus = Button(parent, "+", 24)
     plus:SetPoint("LEFT", val, "RIGHT", 4, 0)
     local function upd() val:SetText((fmt or "%d"):format(get())) end
-    minus:SetScript("OnClick", function() set(math.max(min, get() - step)); upd() end)
-    plus:SetScript("OnClick", function() set(math.min(max, get() + step)); upd() end)
+    ns.Script(minus, "OnClick", "Options: OnClick", function() set(math.max(min, get() - step)); upd() end)
+    ns.Script(plus, "OnClick", "Options: OnClick", function() set(math.min(max, get() + step)); upd() end)
     table.insert(refreshers, upd)
 end
 
 local function Refresh()
     for _, f in ipairs(refreshers) do f() end
+end
+
+-- Plays the current pet's hungry sound, or says why it can't.
+local function TestHungrySound()
+    if not UnitExists("pet") then
+        ns.Print("Call your pet first, then test its sound.")
+        return
+    end
+    local has, played = ns.Ring:HungrySound(true)
+    if not has then
+        ns.Print("No hungry sound for this pet's family yet.")
+    elseif not played then
+        ns.Print("The game didn't play the sound. Check that sound is on in the game's Audio options.")
+    end
 end
 
 -------------------------------------------------------------------------------
@@ -245,13 +259,15 @@ local function BuildControls(parent)
         function() return ns.db.hungrySound ~= false end,
         function(on)
             ns.db.hungrySound = on
-            if on and not ns.Ring:HungrySound(true) then
-                ns.Print("No hungry sound for this pet's family yet.")
-            end
+            if on and UnitExists("pet") then TestHungrySound() end
             Refresh()
         end,
         "When your pet's happiness drops, it lets you know with a sound for its family: a growl, roar, "
-            .. "whimper, screech, hiss and more, for every family. Tick it to hear your pet's.")
+            .. "whimper, screech, hiss and more, for every family. The Test button plays your pet's.")
+
+    local test = Button(parent, "Test", 56, TestHungrySound)
+    test:SetPoint("TOPLEFT", 268, -141)
+    Tip(test, "Test the hungry sound", "Plays the sound for the pet you have out, even with the setting off.")
 
     -- how often it plays again while the pet isn't happy
     local rl = Label(parent, "Repeat every", "GameFontHighlightSmall")
@@ -270,17 +286,17 @@ local function BuildControls(parent)
         self:SetText(tostring(ns.db.hungryRepeat or 60))
         self:ClearFocus()
     end
-    eb:SetScript("OnEnterPressed", save)
-    eb:SetScript("OnEditFocusLost", save)
-    eb:SetScript("OnEscapePressed", function(self) self:SetText(tostring(ns.db.hungryRepeat or 60)); self:ClearFocus() end)
-    eb:SetScript("OnEnter", function(self)
+    ns.Script(eb, "OnEnterPressed", "Options: OnEnterPressed", save)
+    ns.Script(eb, "OnEditFocusLost", "Options: OnEditFocusLost", save)
+    ns.Script(eb, "OnEscapePressed", "Options: OnEscapePressed", function(self) self:SetText(tostring(ns.db.hungryRepeat or 60)); self:ClearFocus() end)
+    ns.Script(eb, "OnEnter", "Options: OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
         GameTooltip:SetText("Repeat the hungry sound")
         GameTooltip:AddLine("While your pet isn't happy, play its sound again every this many seconds, out of "
             .. "combat. 0 plays it only when its happiness drops.", 1, 1, 1, true)
         GameTooltip:Show()
     end)
-    eb:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    ns.Script(eb, "OnLeave", "Options: OnLeave", function() GameTooltip:Hide() end)
     table.insert(refreshers, function()
         if not eb:HasFocus() then eb:SetText(tostring(ns.db.hungryRepeat or 60)) end
         local on = ns.db.hungrySound ~= false
@@ -334,8 +350,8 @@ local function Build()
     win:EnableMouse(true)
     win:SetMovable(true)
     win:RegisterForDrag("LeftButton")
-    win:SetScript("OnDragStart", win.StartMoving)
-    win:SetScript("OnDragStop", win.StopMovingOrSizing)
+    ns.Script(win, "OnDragStart", "Options: OnDragStart", win.StartMoving)
+    ns.Script(win, "OnDragStop", "Options: OnDragStop", win.StopMovingOrSizing)
     table.insert(UISpecialFrames, "BeastCommanderOptions") -- Esc closes it
 
     local title = Label(win, ns.COLOR .. "Beast Commander|r  " .. ns.version, "GameFontNormalLarge")
@@ -349,12 +365,12 @@ local function Build()
     BuildControls(content)
 
     -- While the window is open the ring can be dragged, as in Edit Mode.
-    win:SetScript("OnShow", function()
+    ns.Script(win, "OnShow", "Options: OnShow", function()
         Refresh()
         ns.Ring.optionsOpen = true
         ns.Ring:ApplyLock()
     end)
-    win:SetScript("OnHide", function()
+    ns.Script(win, "OnHide", "Options: OnHide", function()
         ns.Ring.optionsOpen = nil
         ns.Ring:ApplyLock()
     end)
@@ -403,7 +419,7 @@ function Options.RegisterSettings()
     content:SetPoint("TOPLEFT", 4, -70)
     content:SetSize(400, 410)
     BuildControls(content)
-    panel:SetScript("OnShow", Refresh)
+    ns.Script(panel, "OnShow", "Options: OnShow", Refresh)
     local category = Settings.RegisterCanvasLayoutCategory(panel, "Beast Commander")
     Settings.RegisterAddOnCategory(category)
     Options.category = category

@@ -115,7 +115,7 @@ local function Spin(self, elapsed)
 end
 
 local function LoadCreature(model, id, status)
-    model:SetScript("OnUpdate", Spin)
+    ns.Script(model, "OnUpdate", "Bestiary: model", Spin)
     if displayOf[id] then
         model.want = nil
         if model.ClearModel then model:ClearModel() end
@@ -129,7 +129,7 @@ local function LoadCreature(model, id, status)
     if model.ClearModel then model:ClearModel() end
     pcall(model.SetCreature, model, id)
     if status then status:SetText("Loading model...") status:Show() end
-    model:SetScript("OnUpdate", function(self, elapsed)
+    ns.Script(model, "OnUpdate", "Bestiary: model", function(self, elapsed)
         Spin(self, elapsed)
         if not self.want then return end
         self.waited = self.waited + elapsed
@@ -271,7 +271,7 @@ function BeastModel:Build()
     f.status:SetPoint("CENTER")
     f:Hide()
     self.frame = f
-    GameTooltip:HookScript("OnHide", function() f:Hide() end)
+    ns.HookScript(GameTooltip, "OnHide", "Browser: OnHide", function() f:Hide() end)
 end
 
 -- Point at a beast: after a short pause, its tooltip with its model under it.
@@ -280,7 +280,7 @@ function BeastModel:Show(owner, b)
     self.owner, self.beast = owner, b
     local token = {}
     self.token = token
-    C_Timer.After(0.25, function()
+    ns.After(0.25, function()
         if self.token ~= token or not owner:IsMouseOver() then return end
         GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
         local npc = TipLines(b)
@@ -315,12 +315,13 @@ local function Button(parent, text, w, onClick)
     local b = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
     b:SetSize(w, 20)
     b:SetText(text)
-    b:SetScript("OnClick", onClick)
+    ns.Script(b, "OnClick", "Browser: OnClick", onClick)
     return b
 end
 
--- A slim scrollbar for the beast list and the abilities list alike: hidden unless there's more than fits.
--- bar:Set(range, value, page): range = how far it can scroll (0 hides it), page = how much shows at once.
+-- The scroll position of the beast list and the abilities list (the mouse wheel scrolls them). The bar itself
+-- is never shown: the lists scroll by wheel alone.
+-- bar:Set(range, value, page): range = how far it can scroll, page = how much shows at once.
 local function ScrollBar(parent, onChange)
     local bar = CreateFrame("Slider", nil, parent)
     bar:SetWidth(8)
@@ -336,7 +337,7 @@ local function ScrollBar(parent, onChange)
     thumb:SetSize(8, 30)
     bar:SetThumbTexture(thumb)
     bar:EnableMouseWheel(true)
-    bar:SetScript("OnValueChanged", function(self, v)
+    ns.Script(bar, "OnValueChanged", "Browser: OnValueChanged", function(self, v)
         if not self.lock then onChange(v) end
     end)
     function bar:Set(range, value, page)
@@ -346,8 +347,9 @@ local function ScrollBar(parent, onChange)
         self.lock = false
         local h = self:GetHeight() or 0
         if range > 0 and h > 0 then thumb:SetHeight(math.max(16, h * page / (page + range))) end
-        self:SetShown(range > 0)
+        self:Hide()
     end
+    bar:Hide()
     return bar
 end
 
@@ -389,13 +391,13 @@ local function BuildTop(c)
         cb.label = Text(cb, "GameFontNormalSmall")
         cb.label:SetPoint("LEFT", cb, "RIGHT", 0, 1)
         cb.label:SetText(label)
-        cb:SetScript("OnClick", function(self)
+        ns.Script(cb, "OnClick", "Browser: OnClick", function(self)
             state[key] = self:GetChecked() and true or false
             state.offset = 0
             Browser:Refresh()
         end)
-        cb:SetScript("OnEnter", function(self) API().ShowTip(self, label, tip) end)
-        cb:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        ns.Script(cb, "OnEnter", "Browser: OnEnter", function(self) API().ShowTip(self, label, tip) end)
+        ns.Script(cb, "OnLeave", "Browser: OnLeave", function() GameTooltip:Hide() end)
         x = x + 26 + cb.label:GetStringWidth() + 12
         return cb
     end
@@ -409,15 +411,15 @@ local function BuildTop(c)
     search.hint = Text(search, "GameFontDisableSmall")
     search.hint:SetPoint("LEFT", 2, 0)
     search.hint:SetText("Search name or zone")
-    search:SetScript("OnTextChanged", function(self)
+    ns.Script(search, "OnTextChanged", "Browser: OnTextChanged", function(self)
         local text = self:GetText() or ""
         self.hint:SetShown(text == "")
         state.search = text:lower()
         state.offset = 0
         Browser:Refresh()
     end)
-    search:SetScript("OnEscapePressed", function(self) self:SetText(""); self:ClearFocus() end)
-    search:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+    ns.Script(search, "OnEscapePressed", "Browser: OnEscapePressed", function(self) self:SetText(""); self:ClearFocus() end)
+    ns.Script(search, "OnEnterPressed", "Browser: OnEnterPressed", function(self) self:ClearFocus() end)
     c.search = search
     c.sorts = {}
     -- the sort buttons, centred between the filters and the search box
@@ -442,11 +444,11 @@ local function BuildTop(c)
         b:SetPoint("LEFT", last, "RIGHT", i == 1 and 4 or 2, 0)
         width = width + 50 + (i == 1 and 0 or 2)
         b.key = key
-        b:SetScript("OnEnter", function(self)
+        ns.Script(b, "OnEnter", "Browser: OnEnter", function(self)
             API().ShowTip(self, "Sort by " .. label:lower(), key == "zone" and "Nearest zones first, then lowest level."
                 or key == "name" and "A to Z." or "Lowest level first.")
         end)
-        b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        ns.Script(b, "OnLeave", "Browser: OnLeave", function() GameTooltip:Hide() end)
         last = b
         c.sorts[#c.sorts + 1] = b
     end
@@ -471,7 +473,7 @@ local function BuildFamilies(c)
         hl:SetTexture(WHITE)
         hl:SetAllPoints()
         hl:SetVertexColor(1, 1, 1, 0.07)
-        r:SetScript("OnClick", function(self)
+        ns.Script(r, "OnClick", "Browser: OnClick", function(self)
             state.family = self.family
             state.offset = 0
             state.sel = nil              -- (the top beast of the family opens)
@@ -503,7 +505,7 @@ local function BuildList(c)
         hl:SetTexture(WHITE)
         hl:SetAllPoints()
         hl:SetVertexColor(1, 1, 1, 0.07)
-        r:SetScript("OnClick", function(self)
+        ns.Script(r, "OnClick", "Browser: OnClick", function(self)
             state.sel = self.beast
             c.model.shown = nil          -- (a click always loads the model again: a retry if it didn't come)
             Browser:Refresh()
@@ -519,8 +521,8 @@ local function BuildList(c)
     c.listBar:SetPoint("BOTTOMRIGHT", -4, 22)
     local function wheel(_, delta) scrollTo(state.offset - delta * 3) end
     box:EnableMouseWheel(true)
-    box:SetScript("OnMouseWheel", wheel)
-    c.listBar:SetScript("OnMouseWheel", wheel)
+    ns.Script(box, "OnMouseWheel", "Browser: OnMouseWheel", wheel)
+    ns.Script(c.listBar, "OnMouseWheel", "Browser: OnMouseWheel", wheel)
     c.note = Text(box, "GameFontDisableSmall")
     c.note:SetPoint("BOTTOMLEFT", 6, 5)
     c.note:SetPoint("BOTTOMRIGHT", -6, 5)
@@ -542,7 +544,7 @@ local function BuildDetail(c)
     local m = CreateFrame("PlayerModel", nil, area)
     m:SetAllPoints(area)
     m:EnableMouseWheel(true)
-    m:SetScript("OnMouseWheel", function(self, delta)
+    ns.Script(m, "OnMouseWheel", "Browser: OnMouseWheel", function(self, delta)
         self.zoom = math.max(0.6, math.min(2.5, (self.zoom or 1) - delta * 0.1))
         Frame(self)
     end)
@@ -605,8 +607,8 @@ local function BuildDetail(c)
     c.aBar:SetPoint("BOTTOMRIGHT", scroll, "BOTTOMRIGHT", 4, 0)
     local function wheel(_, delta) scrollTo(scroll:GetVerticalScroll() - delta * 40) end
     scroll:EnableMouseWheel(true)
-    scroll:SetScript("OnMouseWheel", wheel)
-    c.aBar:SetScript("OnMouseWheel", wheel)
+    ns.Script(scroll, "OnMouseWheel", "Browser: OnMouseWheel", wheel)
+    ns.Script(c.aBar, "OnMouseWheel", "Browser: OnMouseWheel", wheel)
 end
 
 -- One line of the abilities list: a heading, or an icon with a title and what it does under it.
@@ -693,7 +695,7 @@ local function FillAbilities(c, b)
     end
     local page = c.aScroll:GetHeight() or 0
     local y = place(c.aWidth)
-    if y > page then y = place(c.aWidth - 14) end
+
     for i = #items + 1, #c.aRows do c.aRows[i]:Hide() end
     c.aChild:SetHeight(math.max(10, y))
     c.aRange = math.max(0, math.ceil(y - page))
@@ -718,11 +720,10 @@ local function Build()
     win:EnableMouse(true)
     win:SetMovable(true)
     win:RegisterForDrag("LeftButton")
-    win:SetScript("OnDragStart", win.StartMoving)
-    win:SetScript("OnDragStop", win.StopMovingOrSizing)
+    ns.Script(win, "OnDragStart", "Browser: OnDragStart", win.StartMoving)
+    ns.Script(win, "OnDragStop", "Browser: OnDragStop", win.StopMovingOrSizing)
     win:SetFrameStrata("HIGH")
     if win.Inset then win.Inset:Hide() end
-    ns.Look.Themed(win)
     if win.SetTitle then win:SetTitle("Beast Commander - Bestiary") end
     if not (win.SetPortraitToAsset and pcall(win.SetPortraitToAsset, win, ns.MEDIA .. "logo")) then
         local tex = win.GetPortrait and win:GetPortrait()
@@ -736,6 +737,7 @@ local function Build()
     BuildFamilies(c)
     BuildList(c)
     BuildDetail(c)
+    ns.Look.Themed(win, { c.famBox, c.listBox, c.detail })
     -- the bottom bar: thanks, with each site's link (click: a box to copy it from; the game can't open web pages)
     local bar = CreateFrame("Frame", nil, c)
     bar:SetHeight(14)
@@ -749,9 +751,9 @@ local function Build()
             f.text:SetPoint("LEFT")
             f.text:SetText("|cff8fc3ff" .. text .. "|r")
             f:SetSize(f.text:GetStringWidth() + 2, 14)
-            f:SetScript("OnClick", function() Browser:ShowLink(url) end)
-            f:SetScript("OnEnter", function(self) API().ShowTip(self, text, url .. "\nClick to copy the link.") end)
-            f:SetScript("OnLeave", function() GameTooltip:Hide() end)
+            ns.Script(f, "OnClick", "Browser: OnClick", function() Browser:ShowLink(url) end)
+            ns.Script(f, "OnEnter", "Browser: OnEnter", function(self) API().ShowTip(self, text, url .. "\nClick to copy the link.") end)
+            ns.Script(f, "OnLeave", "Browser: OnLeave", function() GameTooltip:Hide() end)
         else
             f = Text(c, "GameFontDisableSmall")
             f:SetText(text)
@@ -777,8 +779,8 @@ local function Build()
     grip:SetNormalTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up")
     grip:SetHighlightTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Highlight")
     grip:SetPushedTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Down")
-    grip:SetScript("OnMouseDown", function() win:StartSizing("BOTTOMRIGHT") end)
-    grip:SetScript("OnMouseUp", function()
+    ns.Script(grip, "OnMouseDown", "Browser: OnMouseDown", function() win:StartSizing("BOTTOMRIGHT") end)
+    ns.Script(grip, "OnMouseUp", "Browser: OnMouseUp", function()
         win:StopMovingOrSizing()
         win.content.model.shown = nil      -- (load the model again, framed for its new size)
         Browser:Refresh()
@@ -788,8 +790,8 @@ local function Build()
     if type(size) == "table" and size[1] then
         win:SetSize(math.max(MIN_W, math.min(MAX_W, size[1])), math.max(MIN_H, math.min(MAX_H, size[2])))
     end
-    win:SetScript("OnSizeChanged", function() Browser:Layout(); Browser:Refresh() end)
-    win:SetScript("OnHide", function()
+    ns.Script(win, "OnSizeChanged", "Browser: OnSizeChanged", function() Browser:Layout(); Browser:Refresh() end)
+    ns.Script(win, "OnHide", "Browser: OnHide", function()
         BeastModel:Hide()
         if win.linkBox then win.linkBox:Hide() end
     end)
@@ -933,7 +935,7 @@ function Browser:Refresh()
     state.maxOffset = math.max(0, #list - shown)
     state.offset = math.min(state.offset, state.maxOffset)
     c.listBar:Set(state.maxOffset, state.offset, shown)
-    local rowW = (c.rowW or 300) - (state.maxOffset > 0 and 12 or 0)
+    local rowW = c.rowW or 300
     for _, r in ipairs(c.rows) do r:SetWidth(rowW) end
     local me = UnitLevel("player") or 0
     for i, r in ipairs(c.rows) do
@@ -1020,11 +1022,11 @@ function Browser:ShowLink(url)
         eb:SetSize(330, 20)
         eb:SetPoint("BOTTOMLEFT", 16, 8)
         eb:SetAutoFocus(false)
-        eb:SetScript("OnEscapePressed", function() box:Hide() end)
+        ns.Script(eb, "OnEscapePressed", "Browser: OnEscapePressed", function() box:Hide() end)
         local close = CreateFrame("Button", nil, box, "UIPanelCloseButton")
         close:SetSize(22, 22)
         close:SetPoint("TOPRIGHT", 1, 1)
-        eb:SetScript("OnTextChanged", function(self, user)
+        ns.Script(eb, "OnTextChanged", "Browser: OnTextChanged", function(self, user)
             if user then self:SetText(box.url or ""); self:HighlightText() end
         end)
         box.eb = eb

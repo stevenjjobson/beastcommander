@@ -576,7 +576,7 @@ local function Button(parent, text, w, onClick)
     local b = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
     b:SetSize(w, 22)
     b:SetText(text)
-    b:SetScript("OnClick", onClick)
+    ns.Script(b, "OnClick", "Training: OnClick", onClick)
     return b
 end
 
@@ -648,8 +648,8 @@ local function OpenMapAt(mapID)
         if wm:IsShown() and wm.SetMapID then pcall(wm.SetMapID, wm, mapID) end
     end
     show()
-    C_Timer.After(0, show)
-    C_Timer.After(0.1, show)
+    ns.After(0, show, "Training: showing the panel")
+    ns.After(0.1, show, "Training: showing the panel")
 end
 
 -- A row's buttons: "Map" pins the spot and opens the map there (green once its spot is the pinned one: then it
@@ -767,12 +767,14 @@ local function StartNameIndex()
     end
     if type(npc.BuildNameIndexAsync) ~= "function" then nameIndex = true return end
     nameIndex = "building"
-    local co = coroutine.create(function() npc.BuildNameIndexAsync(250) end)
+    -- (smaller batches: 250 names took up to 23 ms in one frame)
+    local co = coroutine.create(function() npc.BuildNameIndexAsync(100) end)
     local f = CreateFrame("Frame")
-    f:SetScript("OnUpdate", function(self)
+    -- (QuestieDB's own code, run from here: the profiler counts it as Beast Commander's)
+    ns.Script(f, "OnUpdate", "Training: QuestieDB name index", function(self)
         local ok = coroutine.resume(co)
         if ok and coroutine.status(co) ~= "dead" then return end
-        self:SetScript("OnUpdate", nil)
+        ns.Script(self, "OnUpdate", "Training: OnUpdate", nil)
         nameIndex = ok and true or false
         if nameIndex and Refresh then Refresh() end
         if nameIndex and ns.Browser and ns.Browser.Refresh then ns.Browser:Refresh() end
@@ -1017,8 +1019,14 @@ end
 function Training:PaintPoints()
     if not win then return end
     -- the text beside the bar stops before the ability list's inset
-    local left, right = win.listBox and win.listBox:GetLeft(), win.bar:GetRight()
-    if left and right then win.points:SetWidth(math.max(40, left - right - 14)) end
+    local d = win.detail
+    local left = win.listBox and win.listBox:GetLeft()
+    if d and d.statsToggle and d.statsToggle:IsShown() then left = d.statsToggle.label:GetLeft() end
+    local right = win.bar:GetRight()
+    local room = (left and right) and (left - right - 14) or 200
+    win.points:SetWidth(math.max(1, room))
+    local subLeft = win.sub:GetLeft()
+    if left and subLeft then win.sub:SetWidth(math.max(20, left - subLeft - 8)); win.sub:SetWordWrap(false) end
     local total, used = TrainingPoints()
     local bar = win.bar
     if not total or total <= 0 then
@@ -1035,7 +1043,11 @@ function Training:PaintPoints()
     bar.used:SetWidth(math.max(0.01, w * math.min(1, used / total)))
     bar.prev:SetWidth(math.max(0.01, w * prev / total))
     bar.text:SetText(("%d free · %d used · %d total"):format(free, used, total))
-    if previewTP > 0 and previewTP <= free then
+    if previewTP > 0 and previewTP <= free and room < 110 then
+        -- no room beside the bar: the bar itself says it
+        bar.text:SetText(("Rank %d: %d TP, %d left"):format(selRank or 0, previewTP, free - previewTP))
+        win.points:SetText("")
+    elseif previewTP > 0 and previewTP <= free then
         win.points:SetText(("Rank %d: %d TP, %d left"):format(selRank or 0, previewTP, free - previewTP))
         Paint(win.points, COLORS.teach)
     else
@@ -1116,17 +1128,142 @@ local function BuildList(c)
             t:SetPoint("BOTTOMLEFT", row.icon, "BOTTOMRIGHT", 6 + (k - 1) * 7, 0)
             row.pips[k] = t
         end
-        row:SetScript("OnClick", function(self) selected = self.en; selRank = nil; Refresh() end)
+        ns.Script(row, "OnClick", "Training: OnClick", function(self) selected = self.en; selRank = nil; Refresh() end)
         win.rows[i] = row
     end
     list:EnableMouseWheel(true)
-    list:SetScript("OnMouseWheel", function(_, delta)
+    ns.Script(list, "OnMouseWheel", "Training: OnMouseWheel", function(_, delta)
         offset = math.max(0, offset - delta)
         Refresh()
     end)
 end
 
 -- Left: the ability selected (in Blizzard's list, or in ours).
+-------------------------------------------------------------------------------
+-- Pet stats: a column on the right of the details pane, beside the rank table: health, armor, stamina and
+-- resistances, what training adds to each (grey), and what the selected rank would add (green). Shown when
+-- the details pane is wide enough (STATS_MIN); the beast grid always starts below it.
+-------------------------------------------------------------------------------
+local STATS_W, STATS_MIN, STAT_H = 132, 440, 13
+local STATS = {
+    { "Health", function() return R(Call(UnitHealthMax, "pet")) end },
+    { "Armor", function() return R(select(2, Call(UnitArmor, "pet"))) end, "Natural Armor" },
+    { "Stamina", function() return R(select(2, Call(UnitStat, "pet", 3))) end, "Great Stamina" },
+    { "head", "Resistance" },
+    { "Fire", function() return R(select(2, Call(UnitResistance, "pet", 2))) end, "Fire Resistance" },
+    { "Nature", function() return R(select(2, Call(UnitResistance, "pet", 3))) end, "Nature Resistance" },
+    { "Frost", function() return R(select(2, Call(UnitResistance, "pet", 4))) end, "Frost Resistance" },
+    { "Shadow", function() return R(select(2, Call(UnitResistance, "pet", 5))) end, "Shadow Resistance" },
+    { "Arcane", function() return R(select(2, Call(UnitResistance, "pet", 6))) end, "Arcane Resistance" },
+}
+local STATS_H = #STATS * STAT_H
+-- The column starts at the top of the details pane, just under the top bar, and runs down beside the
+-- ability's name and the rank table. Its "Pet stats" toggle sits in the top bar, centred in it and against
+-- the right. Offsets are from the details pane's top, which sits 68 below the window's top (the top bar runs
+-- from 21 to 60 below it).
+local STATS_TOGGLE_Y, STATS_TOP = 27, 0
+local STATS_BOTTOM = STATS_TOP - STATS_H
+
+local function StatsOn() return ns.db.trainStats ~= false end
+
+-- What a rank of a stat ability adds ("Stamina increased by 10." -> 10).
+local function RankAmount(en, rank)
+    if not rank or rank < 1 then return 0 end
+    local info = RankInfo(en, rank)
+    local desc = type(info.desc) == "string" and info.desc or ""
+    return tonumber(desc:match("by (%d+)") or desc:match("(%d+)")) or 0
+end
+
+-- Your pet's rank of a trainer ability: its spellbook, else what Beast Training showed as used.
+local function PetRankOf(en, book)
+    local rank = book[en] or 0
+    for r, c in pairs(craft[en] or {}) do
+        if c.type == "used" and r > rank then rank = r end
+    end
+    return rank
+end
+
+local function BuildStats(d)
+    -- the toggle: a check box and "Pet stats", in the top bar; it stays when the column is hidden
+    local t = CreateFrame("CheckButton", nil, d, "UICheckButtonTemplate")
+    t:SetSize(20, 20)
+    t:SetPoint("RIGHT", d, "TOPRIGHT", 3, STATS_TOGGLE_Y)
+    t.label = Text(d, "GameFontNormalSmall")
+    t.label:SetPoint("RIGHT", t, "LEFT", 0, 1)
+    t.label:SetText("Pet stats")
+    t:SetChecked(StatsOn())
+    ns.Script(t, "OnClick", "Training: OnClick", function(self)
+        ns.db.trainStats = self:GetChecked() and true or false
+        if Training.Relayout then Training.Relayout() end
+        Refresh()
+    end)
+    ns.Script(t, "OnEnter", "Training: OnEnter", function(self)
+        ShowTip(self, "Pet stats", "Show or hide your pet's health, armor, stamina and resistances beside the "
+            .. "rank table.")
+    end)
+    ns.Script(t, "OnLeave", "Training: OnLeave", function() GameTooltip:Hide() end)
+    d.statsToggle = t
+
+    local f = CreateFrame("Frame", nil, d)
+    f:SetSize(STATS_W, STATS_H)
+    f:SetPoint("TOPRIGHT", 0, STATS_TOP)
+    f.bg = Tex(f, "BACKGROUND", 1, 1, 1, 0.04)
+    f.bg:SetPoint("TOPLEFT", -6, 2)
+    f.bg:SetPoint("BOTTOMRIGHT", 2, -3)
+    f.rows = {}
+    for i, st in ipairs(STATS) do
+        local y = -(i - 1) * STAT_H
+        local label = Text(f, st[1] == "head" and "GameFontNormalSmall" or "GameFontHighlightSmall")
+        label:SetPoint("TOPLEFT", 0, y)
+        if st[1] == "head" then
+            label:SetText(st[2])
+        else
+            label:SetText(st[1])
+            Paint(label, DIM)
+            f.labels = f.labels or {}
+            f.labels[i] = label
+            local value = Text(f, "GameFontHighlightSmall")
+            value:SetPoint("TOPRIGHT", 0, y)
+            value:SetJustifyH("RIGHT")
+            f.rows[i] = value
+        end
+    end
+    f:EnableMouse(true)
+    ns.Script(f, "OnEnter", "Training: OnEnter", function(self)
+        ShowTip(self, "Pet stats", "Your pet's stats now. Grey: what its training adds. Green: what the rank "
+            .. "selected on the left would add.")
+    end)
+    ns.Script(f, "OnLeave", "Training: OnLeave", function() GameTooltip:Hide() end)
+    d.stats = f
+end
+
+local function PaintStats(d)
+    local f = d and d.stats
+    if not (f and f:IsShown()) then return end
+    local book = PetBook()
+    local e = d.entry
+    for i, st in ipairs(STATS) do
+        local fs = f.rows[i]
+        if fs then
+            local v = st[2]()
+            -- the label carries the extras (trained, and the selected rank's gain); the value is the total
+            local label = st[1]
+            local en = st[3]
+            if en then
+                local have = PetRankOf(en, book)
+                local trained = RankAmount(en, have)
+                if trained > 0 then label = label .. (" |cff8a8a8a+%d|r"):format(trained) end
+                if e and e.en == en and selRank and selRank > have then
+                    local gain = RankAmount(en, selRank) - trained
+                    if gain > 0 then label = label .. (" |cff50ff50+%d|r"):format(gain) end
+                end
+            end
+            f.labels[i]:SetText(label)
+            fs:SetText(type(v) == "number" and tostring(math.floor(v + 0.5)) or "?")
+        end
+    end
+end
+
 local function BuildDetail(c)
     local d = CreateFrame("Frame", nil, c)
     d:SetPoint("TOPLEFT", win.Inset or win, "TOPLEFT", 10, -8)
@@ -1178,11 +1315,11 @@ local function BuildDetail(c)
             fs:SetPoint("LEFT", cols[k][2] + 4, 0)
             row.cells[k] = fs
         end
-        row:SetScript("OnClick", function(self) selRank = self.rank; Refresh() end)
-        row:SetScript("OnEnter", function(self)
+        ns.Script(row, "OnClick", "Training: OnClick", function(self) selRank = self.rank; Refresh() end)
+        ns.Script(row, "OnEnter", "Training: OnEnter", function(self)
             if self.desc then ShowTip(self, self.title, self.desc) end
         end)
-        row:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        ns.Script(row, "OnLeave", "Training: OnLeave", function() GameTooltip:Hide() end)
         d.ranks[i] = row
     end
 
@@ -1209,7 +1346,7 @@ local function BuildDetail(c)
         h.text = Text(h, "GameFontNormalSmall")
         h.text:SetPoint("LEFT", 3, 0)
         h.text:SetText(col.title)
-        h:SetScript("OnClick", function() d.tSort = col.key; d.tOffset = 0; Refresh() end)
+        ns.Script(h, "OnClick", "Training: OnClick", function() d.tSort = col.key; d.tOffset = 0; Refresh() end)
         col.head = h
     end
     d.tArea = CreateFrame("Frame", nil, d)
@@ -1217,7 +1354,7 @@ local function BuildDetail(c)
     d.tArea:SetPoint("BOTTOMRIGHT", d, "BOTTOMRIGHT", 0, 16)
     d.tArea:SetClipsChildren(true)
     d.tArea:EnableMouseWheel(true)
-    d.tArea:SetScript("OnMouseWheel", function(_, delta)
+    ns.Script(d.tArea, "OnMouseWheel", "Training: OnMouseWheel", function(_, delta)
         d.tOffset = math.max(0, math.min((d.tOffset or 0) - delta * 2, d.tMax or 0))
         Refresh()
     end)
@@ -1226,10 +1363,10 @@ local function BuildDetail(c)
         local row = CreateFrame("Frame", nil, d.tArea)
         row:SetSize(dw, TEACHER_H)
         row:EnableMouse(true)
-        row:SetScript("OnEnter", function(self)
+        ns.Script(row, "OnEnter", "Training: OnEnter", function(self)
             if self.beast and not self.beast.trainer and ns.BeastModel then ns.BeastModel:Show(self, self.beast) end
         end)
-        row:SetScript("OnLeave", function() if ns.BeastModel then ns.BeastModel:Hide() end end)
+        ns.Script(row, "OnLeave", "Training: OnLeave", function() if ns.BeastModel then ns.BeastModel:Hide() end end)
         row:SetPoint("TOPLEFT", 0, -(i - 1) * TEACHER_H)
         row.band = Tex(row, "BACKGROUND", 1, 1, 1, (i % 2 == 0) and 0.04 or 0)
         row.band:SetAllPoints()
@@ -1244,13 +1381,13 @@ local function BuildDetail(c)
         row.pin:SetSize(46, 16)
         row.pin:SetPoint("RIGHT")
         row.pin:SetText("Map")
-        row.pin:SetScript("OnClick", function(self)
+        ns.Script(row.pin, "OnClick", "Training: OnClick", function(self)
             local b = self.beast
             if not b then return end
             if IsPinned(b) or Pin(b) then OpenMapAt(b.m) end
             Refresh()
         end)
-        row.pin:SetScript("OnEnter", function(self)
+        ns.Script(row.pin, "OnEnter", "Training: OnEnter", function(self)
             if not self.beast then return end
             if IsPinned(self.beast) then
                 ShowTip(self, "Map", "This spot is pinned: open the map there.")
@@ -1262,17 +1399,18 @@ local function BuildDetail(c)
         row.pin.unpin:SetSize(50, 16)
         row.pin.unpin:SetPoint("RIGHT", row.pin, "LEFT", -2, 0)
         row.pin.unpin:SetText("Unpin")
-        row.pin.unpin:SetScript("OnClick", function()
+        ns.Script(row.pin.unpin, "OnClick", "Training: OnClick", function()
             if C_Map.ClearUserWaypoint then Call(C_Map.ClearUserWaypoint) end
             Refresh()
         end)
         row.pin.unpin:Hide()
-        row.pin:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        ns.Script(row.pin, "OnLeave", "Training: OnLeave", function() GameTooltip:Hide() end)
         d.teachers[i] = row
     end
     d.tNote = Text(d, "GameFontHighlightSmall", dw)
     d.tNote:SetPoint("BOTTOMLEFT", 0, 0)
     d.wide = { d.name, d.sub, d.desc, d.status, d.tHead, d.tHeader, d.tNote }
+    BuildStats(d)
     d.tNote:SetWordWrap(false)
     Paint(d.tNote, DIM)
 end
@@ -1354,8 +1492,8 @@ local function ShowFinds()
         eb:SetFontObject("GameFontHighlightSmall")
         eb:SetWidth(510)
         eb:SetAutoFocus(false)
-        eb:SetScript("OnEscapePressed", function() box:Hide() end)
-        eb:SetScript("OnTextChanged", function(self, user)
+        ns.Script(eb, "OnEscapePressed", "Training: OnEscapePressed", function() box:Hide() end)
+        ns.Script(eb, "OnTextChanged", "Training: OnTextChanged", function(self, user)
             if user then self:SetText(box.text or ""); self:HighlightText() end
         end)
         scroll:SetScrollChild(eb)
@@ -1387,11 +1525,11 @@ local function Build()
     win:SetClampedToScreen(true)
     win:EnableMouse(true)
     if win.CloseButton then
-        win.CloseButton:SetScript("OnClick", function() Training:Close() end)
+        ns.Script(win.CloseButton, "OnClick", "Training: OnClick", function() Training:Close() end)
     else
         local close = CreateFrame("Button", nil, win, "UIPanelCloseButton")
         close:SetPoint("TOPRIGHT", -2, -2)
-        close:SetScript("OnClick", function() Training:Close() end)
+        ns.Script(close, "OnClick", "Training: OnClick", function() Training:Close() end)
         win:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
         win:SetBackdropColor(0.06, 0.055, 0.045, 0.97)
         win:SetBackdropBorderColor(GOLD[1], GOLD[2], GOLD[3], 0.45)
@@ -1407,43 +1545,50 @@ local function Build()
     c:SetFrameLevel((win.Inset and win.Inset:GetFrameLevel() or win:GetFrameLevel()) + 3)
     win.content = c
     if win.Inset and win.Inset.Bg then win.Inset.Bg:SetAlpha(0.55) end
-    if win.Inset or win.CloseButton then ns.Look.Themed(win) end
     BuildHeader(c)
     BuildList(c)
     BuildDetail(c)
+    ns.Look.Themed(win, { win.Inset or win.detail, win.listBox })
     BuildModel(win.detail)
     -- the bottom bar: thanks to Petopia, and its link (click: a box to copy it from; the game can't open web pages)
     local finds = Button(c, "Report finds", 130, function() ShowFinds() end)
     finds:SetHeight(18)
     -- the bottom bar's middle: 14 up from the frame's bottom edge (its inset ends at 26)
     finds:SetPoint("LEFT", c, "BOTTOMLEFT", 24, 14)    -- (room for the resize grip when docked on the left)
-    finds:SetScript("OnEnter", function(self)
+    ns.Script(finds, "OnEnter", "Training: OnEnter", function(self)
         ShowTip(self, "Taming finds", "Beasts you tamed knew ranks that Petopia doesn't list for them. "
             .. "Click to copy a short report, to paste on " .. REPORT_WHERE .. ".")
     end)
-    finds:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    ns.Script(finds, "OnLeave", "Training: OnLeave", function() GameTooltip:Hide() end)
     finds:Hide()
     win.findsBtn = finds
     local browse = Button(c, "Bestiary", 112, function() if ns.Browser then ns.Browser:Toggle() end end)
     browse:SetHeight(18)
     browse:SetPoint("RIGHT", c, "BOTTOMRIGHT", -24, 14)  -- (room for the resize grip)
-    browse:SetScript("OnEnter", function(self)
+    ns.Script(browse, "OnEnter", "Training: OnEnter", function(self)
         ShowTip(self, "Bestiary", "Tameable beasts and rares by family and level: a 3D model, where they are, and the ranks they teach.")
     end)
-    browse:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    ns.Script(browse, "OnLeave", "Training: OnLeave", function() GameTooltip:Hide() end)
+    -- the thanks, laid out as in the Bestiary: grey words, the site's name as a blue link, centred in the bar
+    local holder = CreateFrame("Frame", nil, c)
+    holder:SetHeight(14)
+    holder:SetPoint("CENTER", c, "BOTTOM", 0, 14)
+    local pre = Text(c, "GameFontDisableSmall")
+    pre:SetText("Thanks to")
+    pre:SetPoint("LEFT", holder, "LEFT", 0, 0)
     local credit = CreateFrame("Button", nil, c)
-    credit:SetPoint("LEFT", c, "BOTTOMLEFT", 160, 14)
-    credit:SetPoint("RIGHT", browse, "LEFT", -6, 0)
-    credit:SetHeight(16)
-    local note = Text(credit, "GameFontNormalSmall")
-    note:SetPoint("LEFT")
-    note:SetPoint("RIGHT")
-    note:SetJustifyH("CENTER")
-    note:SetWordWrap(false)
-    note:SetText("Thank you to |cff8fc3ffPetopia Forever|r for the ability and taming data")
-    credit:SetScript("OnEnter", function(self) ShowTip(self, "Petopia Forever", PETOPIA_URL .. "\nClick to copy the link.") end)
-    credit:SetScript("OnLeave", function() GameTooltip:Hide() end)
-    credit:SetScript("OnClick", function()
+    local link = Text(credit, "GameFontNormalSmall")
+    link:SetPoint("LEFT")
+    link:SetText("|cff8fc3ffPetopia Forever|r")
+    credit:SetSize(link:GetStringWidth() + 2, 14)
+    credit:SetPoint("LEFT", pre, "RIGHT", 4, 0)
+    local post = Text(c, "GameFontDisableSmall")
+    post:SetText("for the abilities and taming data.")
+    post:SetPoint("LEFT", credit, "RIGHT", 4, 0)
+    holder:SetWidth(pre:GetStringWidth() + credit:GetWidth() + post:GetStringWidth() + 8)
+    ns.Script(credit, "OnEnter", "Training: OnEnter", function(self) ShowTip(self, "Petopia Forever", PETOPIA_URL .. "\nClick to copy the link.") end)
+    ns.Script(credit, "OnLeave", "Training: OnLeave", function() GameTooltip:Hide() end)
+    ns.Script(credit, "OnClick", "Training: OnClick", function()
         if not win.linkBox then
             local box = CreateFrame("Frame", nil, win, "BackdropTemplate")
             box:SetSize(360, 54)
@@ -1459,8 +1604,8 @@ local function Build()
             eb:SetSize(330, 20)
             eb:SetPoint("BOTTOMLEFT", 16, 8)
             eb:SetAutoFocus(false)
-            eb:SetScript("OnEscapePressed", function() box:Hide() end)
-            eb:SetScript("OnTextChanged", function(self, user)
+            ns.Script(eb, "OnEscapePressed", "Training: OnEscapePressed", function() box:Hide() end)
+            ns.Script(eb, "OnTextChanged", "Training: OnTextChanged", function(self, user)
                 if user then self:SetText(PETOPIA_URL); self:HighlightText() end
             end)
             local close = CreateFrame("Button", nil, box, "UIPanelCloseButton")
@@ -1485,7 +1630,20 @@ local function LayoutWidth()
     local extra = math.max(0, dw - (W - LIST_W - 46))
     for _, w in ipairs(d.wide) do w:SetWidth(dw) end
     d.name:SetWidth(dw - 40); d.sub:SetWidth(dw - 40); d.desc:SetWidth(dw - 40)
-    for _, row in ipairs(d.ranks) do row:SetWidth(dw) end
+    -- the stats column, beside the rank table, when there's room
+    local room = UnitExists("pet") and dw >= STATS_MIN
+    d.statsToggle:SetShown(room)
+    d.statsToggle.label:SetShown(room)
+    d.statsToggle:SetChecked(StatsOn())
+    d.stats:SetShown(room and StatsOn())
+    local rowW = d.stats:IsShown() and (dw - STATS_W - 12) or dw
+    -- the column also runs beside the ability's name and description
+    d.name:SetWidth(rowW - 40); d.sub:SetWidth(rowW - 40); d.desc:SetWidth(rowW - 40)
+    for _, row in ipairs(d.ranks) do
+        row:SetWidth(rowW)
+        row.cells[4]:SetWidth(rowW - 142)
+        row.cells[4]:SetWordWrap(false)
+    end
     -- the ability list: as many rows as fit its inset (less the tabs and padding)
     win.visRows = math.max(5, math.min(ROWS, math.floor(((win:GetHeight() or H) - 24 - 26 - TAB_H - 8) / ROW_H)))
     -- the beast grid: Beast and Zone share the extra width
@@ -1513,6 +1671,8 @@ local function LayoutWidth()
     Training:PaintPoints()
 end
 
+Training.Relayout = function() LayoutWidth() end
+
 local function BuildGrip()
     local grip = CreateFrame("Button", nil, win)
     grip:SetSize(16, 16)
@@ -1526,12 +1686,12 @@ local function BuildGrip()
     grip:SetPoint("BOTTOMRIGHT", -4, 4)
     -- drag the outer corner: wider, and taller or shorter (the panel stays docked by its top to Blizzard's
     -- window); double-click it to go back to the default size, matching Blizzard's window
-    grip:SetScript("OnMouseDown", function(self)
+    ns.Script(grip, "OnMouseDown", "Training: OnMouseDown", function(self)
         local scale = win:GetEffectiveScale()
         local x0, y0 = GetCursorPosition()
         self.startX, self.startY = x0 / scale, y0 / scale
         self.startW, self.startH = win:GetWidth(), win:GetHeight()
-        self:SetScript("OnUpdate", function()
+        ns.Script(self, "OnUpdate", "Training: resize", function()
             local x, y = GetCursorPosition()
             x, y = x / scale, y / scale
             local dx = win.leftSide and (self.startX - x) or (x - self.startX)
@@ -1544,22 +1704,22 @@ local function BuildGrip()
             end
         end)
     end)
-    grip:SetScript("OnMouseUp", function(self)
-        self:SetScript("OnUpdate", nil)
+    ns.Script(grip, "OnMouseUp", "Training: OnMouseUp", function(self)
+        ns.Script(self, "OnUpdate", "Training: OnUpdate", nil)
         ns.db.trainWidth = math.floor(win:GetWidth() + 0.5)
         ns.db.trainHeight = math.floor(win:GetHeight() + 0.5)
     end)
-    grip:SetScript("OnDoubleClick", function()
+    ns.Script(grip, "OnDoubleClick", "Training: OnDoubleClick", function()
         ns.db.trainWidth, ns.db.trainHeight = nil, nil
         win:SetWidth(W)
         if win.dockedTo then win:SetHeight(win.dockedTo:GetHeight() or H) end
         LayoutWidth()
         Refresh()
     end)
-    grip:SetScript("OnEnter", function(self)
+    ns.Script(grip, "OnEnter", "Training: OnEnter", function(self)
         ShowTip(self, "Resize", "Drag to resize. Double-click to go back to the default size.")
     end)
-    grip:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    ns.Script(grip, "OnLeave", "Training: OnLeave", function() GameTooltip:Hide() end)
     win.grip = grip
 end
 
@@ -1766,7 +1926,10 @@ local function FillDetail(e, level, free)
     -- list, nearest you first. The heading sits just under the rank table; the list scrolls with the wheel.
     local shownRanks = math.min(e.maxRank or RANK_ROWS, RANK_ROWS)
     d.tHead:ClearAllPoints()
-    d.tHead:SetPoint("TOPLEFT", 0, RANK_TOP - 13 - shownRanks * 14 - 8)
+    local below = RANK_TOP - 13 - shownRanks * 14 - 8
+    if d.stats:IsShown() then below = math.min(below, STATS_BOTTOM - 10) end
+    d.tHead:SetPoint("TOPLEFT", 0, below)
+    PaintStats(d)
     local mine = (ns.db.teachers[e.en] or {})[selRank] or {}
     local unrankedBeasts = (ns.db.teachers[e.en] or {})[0] or {}
     for _, row in ipairs(d.teachers) do row:Hide() end
@@ -1869,8 +2032,9 @@ end
 
 Refresh = function()
     if not (win and win:IsShown()) then return end
-    model = Model()
-    Training.PaintFinds()
+    local ok, m = ns.Try("Training: refresh, the abilities (Model)", Model)
+    model = ok and m or model or {}
+    ns.Try("Training: refresh, finds button", Training.PaintFinds)
     local level = R(UnitLevel("pet"))
     local total, used = TrainingPoints()
     local free = total and (total - used) or nil
@@ -1883,7 +2047,7 @@ Refresh = function()
             if SetPortraitToTexture then pcall(SetPortraitToTexture, tex, logo) else tex:SetTexture(logo) end
         end
     end
-    PaintModel()
+    ns.Try("Training: refresh, pet model", PaintModel)
     win:SetTitle("Beast Commander")
     local fam = R(UnitCreatureFamily("pet"))
     local loyalty = ns.Look and ns.Look.Loyalty and ns.Look.Loyalty()
@@ -1903,8 +2067,8 @@ Refresh = function()
         selected = found and found.en
         selRank = nil
     end
-    FillList(level, free)
-    FillDetail(found, level, free)
+    ns.Try("Training: refresh, ability list", FillList, level, free)
+    ns.Try("Training: refresh, details and beasts", FillDetail, found, level, free)
 end
 
 -------------------------------------------------------------------------------
@@ -1941,7 +2105,7 @@ local function HookSelection()
     for _, fn in ipairs({ "ClassTrainer_SetSelection", "CraftFrame_SetSelection" }) do
         if not followHooked[fn] and type(rawget(_G, fn)) == "function" then
             followHooked[fn] = true
-            hooksecurefunc(fn, function() C_Timer.After(0, FollowSelection) end)
+            hooksecurefunc(fn, function() ns.After(0, FollowSelection, "Training: following the selection") end)
         end
     end
 end
@@ -2008,13 +2172,13 @@ end
 local function StartMarks()
     if not marker then
         marker = CreateFrame("Frame")
-        marker:SetScript("OnUpdate", function(self, elapsed)
+        ns.Script(marker, "OnUpdate", "Training: row marks", function(self, elapsed)
             self.t = (self.t or 0) + elapsed
             if self.t < 0.1 then return end
             self.t = 0
             if not pcall(PlaceMarks) then HideMarks(1) end
         end)
-        win:HookScript("OnHide", function()
+        ns.HookScript(win, "OnHide", "Training: OnHide", function()
             marker:Hide()
             HideMarks(1)
         end)
@@ -2036,7 +2200,7 @@ local function Open()
     HookSelection()
     if not hideHooked[f] then
         hideHooked[f] = true
-        f:HookScript("OnHide", function() if win then win:Hide() end end)
+        ns.HookScript(f, "OnHide", "Training: OnHide", function() if win then win:Hide() end end)
     end
     Dock(f)
     LayoutWidth()          -- (again: the height is set by Dock)
@@ -2157,6 +2321,175 @@ end
 -------------------------------------------------------------------------------
 -- Start
 -------------------------------------------------------------------------------
+-------------------------------------------------------------------------------
+-- Learning: while your pet knows a rank you haven't learned yet (you learn it when your pet uses it), the
+-- ring badges that ability's slice (Ring:PaintLearning, from ns.Learning.map); chat says when you've learned
+-- it. /bcmd learning opens a small box listing them.
+-------------------------------------------------------------------------------
+local Learn = { pet = nil, wanted = {} }
+
+-- The ranks your pet has that you don't know: { { en, rank }, ... } (not trainer abilities).
+local function Learning()
+    local out = {}
+    for en, rank in pairs(PetBook()) do
+        local a = byEN[en]
+        if rank and rank > 0 and a and not a.trainer and not Knows(en, rank) then out[#out + 1] = { en, rank } end
+    end
+    table.sort(out, function(x, y) return x[1] < y[1] end)
+    return out
+end
+
+local function LearnBox()
+    if Learn.box then return Learn.box end
+    local f = CreateFrame("Frame", "BeastCommanderLearning", UIParent, "BackdropTemplate")
+    f:SetSize(250, 60)
+    f:SetFrameStrata("MEDIUM")
+    f:SetClampedToScreen(true)
+    f:SetMovable(true)
+    f:EnableMouse(true)
+    f:RegisterForDrag("LeftButton")
+    ns.Script(f, "OnDragStart", "Training: OnDragStart", f.StartMoving)
+    ns.Script(f, "OnDragStop", "Training: OnDragStop", function(self)
+        self:StopMovingOrSizing()
+        local pt, _, rp, x, y = self:GetPoint()
+        ns.db.learnPos = { pt, rp, x, y }
+    end)
+    f:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
+    f:SetBackdropColor(0.05, 0.05, 0.06, 0.88)
+    ns.Look.Accent(f, 0.7)
+    local pos = ns.db.learnPos
+    if type(pos) == "table" and pos[1] then f:SetPoint(pos[1], UIParent, pos[2], pos[3], pos[4])
+    else f:SetPoint("TOP", UIParent, "TOP", 0, -150) end
+    f.title = Text(f, "GameFontNormal")
+    f.title:SetPoint("TOPLEFT", 10, -8)
+    f.title:SetPoint("RIGHT", -24, 0)
+    f.title:SetWordWrap(false)
+    local close = CreateFrame("Button", nil, f, "UIPanelCloseButton")
+    close:SetSize(22, 22)
+    close:SetPoint("TOPRIGHT", 1, 1)
+    ns.Script(close, "OnClick", "Training: OnClick", function() f:Hide() end)
+    f.rows = {}
+    f.hint = Text(f, "GameFontDisableSmall", 230)
+    ns.Script(f, "OnEnter", "Training: OnEnter", function(self)
+        ShowTip(self, "Learning from your pet", "You learn a rank your pet knows when your pet uses it: cast it, "
+            .. "or leave autocast on and fight. The ring marks those slices with a book. Drag this box to move it.")
+    end)
+    ns.Script(f, "OnLeave", "Training: OnLeave", function() GameTooltip:Hide() end)
+    f:Hide()
+    Learn.box = f
+    return f
+end
+
+local function ShowLearn(title, list, hint, color)
+    local f = LearnBox()
+    f.title:SetText(title)
+    Paint(f.title, color or GOLD)
+    local y = -28
+    for i, item in ipairs(list) do
+        local row = f.rows[i]
+        if not row then
+            row = CreateFrame("Frame", nil, f)
+            row:SetSize(230, 18)
+            row.icon = row:CreateTexture(nil, "ARTWORK")
+            row.icon:SetSize(16, 16)
+            row.icon:SetPoint("LEFT")
+            row.text = Text(row, "GameFontHighlightSmall", 210)
+            row.text:SetPoint("LEFT", 20, 0)
+            f.rows[i] = row
+        end
+        local a = byEN[item[1]]
+        row.icon:SetTexture(a and a.teach and SpellIcon(a.teach[item[2]] or a.teach[1]) or QUESTION)
+        row.text:SetText(("%s %d%s"):format(a and LocalName(a) or item[1], item[2], item[3] or ""))
+        row:ClearAllPoints()
+        row:SetPoint("TOPLEFT", 10, y)
+        row:Show()
+        y = y - 18
+    end
+    for i = #list + 1, #f.rows do f.rows[i]:Hide() end
+    f.hint:ClearAllPoints()
+    f.hint:SetPoint("TOPLEFT", 10, y - 4)
+    f.hint:SetText(hint)
+    f:SetHeight(-y + 10 + (f.hint:GetStringHeight() or 12))
+    f:Show()
+end
+
+ns.Learning = { map = {} }
+
+function Learn.Update(showBox)
+    local name = R(UnitName("pet"))
+    if not (type(name) == "string" and name ~= "" and UnitExists("pet")) then
+        ns.Learning.map = {}
+        if ns.Ring and ns.Ring.PaintLearning then ns.Ring:PaintLearning() end
+        if Learn.box then Learn.box:Hide() end
+        return
+    end
+    if name ~= Learn.pet then Learn.pet, Learn.wanted = name, {} end
+    local list = Learning()
+    local map = {}
+    for _, item in ipairs(list) do
+        local a = byEN[item[1]]
+        local label = ("%s %d"):format(a and LocalName(a) or item[1], item[2])
+        map[a and LocalName(a) or item[1]] = { en = item[1], rank = item[2], label = label }
+        Learn.wanted[item[1] .. " " .. item[2]] = item
+    end
+    ns.Learning.map = map
+    -- just learned: the ranks this pet was teaching that you know now
+    local learned, names, labels = {}, {}, {}
+    for key, item in pairs(Learn.wanted) do
+        if Knows(item[1], item[2]) then
+            local a = byEN[item[1]]
+            local lname = a and LocalName(a) or item[1]
+            learned[#learned + 1] = { item[1], item[2], "  |cff73d95alearned|r" }
+            names[lname] = true
+            labels[#labels + 1] = ("%s %d"):format(lname, item[2])
+            Learn.wanted[key] = nil
+        end
+    end
+    if #labels > 0 then
+        table.sort(labels)
+        local more = #list > 0 and "" or " You can switch back to your usual pet."
+        ns.Print(("You've learned %s from %s.%s"):format(table.concat(labels, ", "), name, more))
+        if ns.Ring and ns.Ring.FlashLearned then ns.Ring:FlashLearned(names) end
+    end
+    if ns.Ring and ns.Ring.PaintLearning then ns.Ring:PaintLearning() end
+    -- the box: only when asked for (/bcmd learning), and kept current while it's open
+    if showBox or (Learn.box and Learn.box:IsShown()) then
+        if #list > 0 then
+            ShowLearn(("Learning from %s"):format(name), list, "Have your pet use these until you learn them.")
+        elseif #learned > 0 then
+            ShowLearn(("Learned from %s"):format(name), learned, "All done: you can switch back to your usual pet.",
+                { 0.45, 0.85, 0.35 })
+        elseif showBox then
+            if Learn.box then Learn.box:Hide() end
+            ns.Print(("%s isn't teaching you anything right now."):format(name))
+        end
+    end
+end
+
+-- /bcmd petstats: what the game reports for your pet's stats, and the trained ranks it sees.
+ns.debug.petstats = function()
+    if not UnitExists("pet") then ns.Print("No pet out.") return end
+    local function show(...) local t = {} for i = 1, select("#", ...) do t[i] = ns.Show((select(i, ...))) end return table.concat(t, ", ") end
+    ns.Print("Health max: " .. show(Call(UnitHealthMax, "pet")))
+    ns.Print("Armor (base, effective, armor, +, -): " .. show(Call(UnitArmor, "pet")))
+    ns.Print("Stamina (base, total, +, -): " .. show(Call(UnitStat, "pet", 3)))
+    for school, name in pairs({ [2] = "Fire", [3] = "Nature", [4] = "Frost", [5] = "Shadow", [6] = "Arcane" }) do
+        ns.Print(name .. " resistance (base, total, +, -): " .. show(Call(UnitResistance, "pet", school)))
+    end
+    local book = PetBook()
+    for _, st in ipairs(STATS) do
+        if st[3] then
+            local have = PetRankOf(st[3], book)
+            ns.Print(("%s: rank %d (book %s), adds %d"):format(st[3], have, tostring(book[st[3]]), RankAmount(st[3], have)))
+        end
+    end
+end
+
+ns.debug.learning = function()
+    Learn.Update(true)
+end
+ns.Learning.Refresh = function() Learn.Update() end
+
 function Training:Init()
     local function SafeShow()
         local ok, err = pcall(OnCraftShow)
@@ -2164,15 +2497,15 @@ function Training:Init()
     end
     ns.On("CRAFT_SHOW", function()
         diag.craftShow = diag.craftShow + 1
-        C_Timer.After(0, SafeShow)
+        ns.After(0, SafeShow, "Training: opening the panel")
     end)
     -- Blizzard's craft window itself, in case the event comes before or without it
     local function HookCraftFrame()
         local f = rawget(_G, "CraftFrame")
         if f and not diag.hookedFrame then
             diag.hookedFrame = true
-            f:HookScript("OnShow", function()
-                if not (win and win:IsShown()) then C_Timer.After(0, SafeShow) end   -- (SafeShow checks it's Beast Training)
+            ns.HookScript(f, "OnShow", "Training: OnShow", function()
+                if not (win and win:IsShown()) then ns.After(0, SafeShow, "Training: opening the panel") end   -- (SafeShow checks it's Beast Training)
             end)
         end
     end
@@ -2182,7 +2515,7 @@ function Training:Init()
     -- After casting Beast Training: if our window isn't up, say what the game showed instead (once a session)
     ns.OnUnit("UNIT_SPELLCAST_SUCCEEDED", "player", function(_, _, _, spellID)
         if R(spellID) ~= BEAST_TRAINING then return end
-        C_Timer.After(0.8, function()
+        ns.After(0.8, function()
             if ns.db.ownTraining == false or (win and win:IsShown()) or diag.told then return end
             diag.told = true
             ns.Print("The training panel didn't open. Please send this line to the author: " .. Training.Diagnose())
@@ -2193,10 +2526,10 @@ function Training:Init()
     end)
     ns.On("TRAINER_SHOW", function()
         diag.trainerShow = (diag.trainerShow or 0) + 1
-        C_Timer.After(0, function()
+        ns.After(0, function()
             local ok, err = pcall(OnTrainerShow)
             if not ok then diag.result = "error"; ns.ReportError(err) end
-        end)
+        end, "Training: opening the panel")
     end)
     -- the map pin moved (here or elsewhere): the Map buttons say whether their spot is the pinned one
     ns.On("USER_WAYPOINT_UPDATED", function() if win and win:IsShown() then Refresh() end end)
@@ -2217,9 +2550,15 @@ function Training:Init()
     ns.On("CRAFT_CLOSE", function()
         if mode == "craft" and win then win:Hide() end
     end)
-    local function Later() C_Timer.After(0.3, Training.Rescan) end
+    -- (one rescan for a burst of events: the pet bar can update many times a second in a fight)
+    local rescanPending
+    local function Later()
+        if rescanPending then return end
+        rescanPending = true
+        ns.After(0.3, function() rescanPending = nil; Training.Rescan() end, "Training: rescan")
+    end
     ns.OnUnit("UNIT_PET", "player", function()
-        C_Timer.After(1.5, RecordTame)
+        ns.After(1.5, RecordTame, "Training: recording a tame")
         Later()
     end)
     ns.OnUnit("UNIT_LEVEL", "pet", Later)
@@ -2232,11 +2571,18 @@ function Training:Init()
     ns.On("SPELLS_CHANGED", function()
         if scanning then return end
         scanning = true
-        C_Timer.After(1, function() scanning = nil; ScanKnown(); Training.Rescan() end)
+        ns.After(1, function() scanning = nil; ScanKnown(); Training.Rescan(); Learn.Update() end,
+            "Training: reading your known ranks")
     end)
-    C_Timer.After(3, ScanKnown)
+    ns.After(3, function() ScanKnown(); Learn.Update() end, "Training: reading your known ranks")
+    ns.OnUnit("UNIT_PET", "player", function() ns.After(1, function() Learn.Update() end, "Training: learning check") end)
     -- training points spent or gained
     ns.On("UNIT_PET_TRAINING_POINTS", Later)
+    -- the stats column follows the pet's stats while the panel is open
+    local function Stats() if win and win:IsShown() then PaintStats(win.detail) end end
+    ns.OnUnit("UNIT_STATS", "pet", Stats)
+    ns.OnUnit("UNIT_RESISTANCES", "pet", Stats)
+    ns.OnUnit("UNIT_MAXHEALTH", "pet", Stats)
 
     ns.OnUnit("UNIT_SPELLCAST_CHANNEL_START", "player", function(_, _, _, spellID)
         if R(spellID) == TAME_BEAST then SnapshotTarget() end

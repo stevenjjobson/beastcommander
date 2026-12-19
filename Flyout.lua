@@ -86,10 +86,18 @@ function Flyout:Foods()
     local list, seen = {}, {}
     if not (UnitExists("pet") and C_Container and C_Container.GetContainerNumSlots) then return list end
     local petLevel = ns.Readable(UnitLevel("pet"))
+    -- (just the item ID: GetContainerItemInfo makes a new table for every slot, every time the bags change,
+    -- which was most of Beast Commander's garbage in /bcmd mem's count)
+    local idOf = C_Container.GetContainerItemID
     for bag = 0, (NUM_BAG_SLOTS or 4) do
         for slot = 1, C_Container.GetContainerNumSlots(bag) or 0 do
-            local info = C_Container.GetContainerItemInfo(bag, slot)
-            local id = info and info.itemID
+            local id
+            if idOf then
+                id = idOf(bag, slot)
+            else
+                local info = C_Container.GetContainerItemInfo(bag, slot)
+                id = info and info.itemID
+            end
             if id and not seen[id] then
                 seen[id] = true
                 if CanEat(id) then
@@ -264,8 +272,8 @@ function Flyout:MakeButton(key, parent)
     hl:SetVertexColor(1, 1, 1, 0.18)
     b.count = b:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
     b.count:SetPoint("BOTTOMRIGHT", -1, 1)
-    b:HookScript("OnEnter", function() self:Tooltip(key, b) end)
-    b:HookScript("OnLeave", function() GameTooltip:Hide() end)
+    ns.HookScript(b, "OnEnter", "Flyout: OnEnter", function() self:Tooltip(key, b) end)
+    ns.HookScript(b, "OnLeave", "Flyout: OnLeave", function() GameTooltip:Hide() end)
     -- A left-click closes the fly-out once the button has done its work.
     ns.Ring.root:WrapScript(b, "OnClick", [[ return nil, button ]],
         [[ if message == "LeftButton" then
@@ -333,11 +341,11 @@ function Flyout:Init()
         b:SetAttribute("*spell1", Ring.SpellName(spell))
     end
     -- Beast Browser: a plain window, so it opens in combat too.
-    self.buttons.browser:HookScript("OnClick", function(_, button)
+    ns.HookScript(self.buttons.browser, "OnClick", "Flyout: OnClick", function(_, button)
         if button == "LeftButton" and ns.Browser then ns.Browser:Toggle() end
     end)
     -- Feed: right-click picks the food (a plain menu: it only changes a setting).
-    self.buttons.feed:HookScript("OnClick", function(b, button)
+    ns.HookScript(self.buttons.feed, "OnClick", "Flyout: OnClick", function(b, button)
         if button == "RightButton" then self:FoodMenu(b) end
     end)
 
@@ -346,7 +354,7 @@ function Flyout:Init()
     for i, key in ipairs(self.order) do mb:SetFrameRef("fly" .. i, self.buttons[key]) end
     Ring.root:WrapScript(mb, "OnClick", TOGGLE)
 
-    f:HookScript("OnShow", function() self:Layout(); self:UpdateFeed() end)
+    ns.HookScript(f, "OnShow", "Flyout: OnShow", function() self:Layout(); self:UpdateFeed() end)
     self:Paint()
     self:Layout()
     self:UpdateFeed()
@@ -360,9 +368,9 @@ function Flyout:Init()
     ns.On("GET_ITEM_INFO_RECEIVED", function()
         if not self.infoPending then
             self.infoPending = true
-            C_Timer.After(1, function() self.infoPending = nil; Feed() end)
+            ns.After(1, function() self.infoPending = nil; Feed() end)
         end
     end)
-    hooksecurefunc(Ring, "Paint", function() self:Paint() end)
-    hooksecurefunc(Ring, "ApplyPosition", function() self:Layout() end)
+    hooksecurefunc(Ring, "Paint", function() ns.Try("Flyout: repaint with the ring", self.Paint, self) end)
+    hooksecurefunc(Ring, "ApplyPosition", function() ns.Try("Flyout: layout", self.Layout, self) end)
 end

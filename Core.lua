@@ -42,6 +42,7 @@ ns.defaults = {
     hidePetFrame = false,  -- the same for Blizzard's pet frame (the small portrait under the player's)
     bigManual = true,      -- abilities not on autocast get a larger slice (Ring:SetBig)
     hungrySound = true,    -- a sound when the pet's happiness drops (Ring:HungrySound)
+    trainStats = true,     -- the pet stats column in the Beast Training panel
     hungryRepeat = 60,     -- ... and again every this many seconds while it isn't happy (0: only when it drops)
     loneWolfShow = false,  -- with the Lone Wolf talent, show the ring even with no pet out (Ring:ApplyVisibility)
     fed = {},              -- when each pet (by name) was last fed: time() seconds
@@ -88,7 +89,85 @@ function ns.ReportError(err)
 end
 
 -------------------------------------------------------------------------------
--- Events: many handlers per event, each in pcall.
+-- Named parts. Everything Beast Commander runs from the game (events, timers, frame scripts) goes through
+-- ns.Try under a fixed name. With ModPerf (the dev addon, /modperf) installed, its time shows by that name;
+-- without it, it's a plain pcall. Errors are reported either way. While /bcmd mem is counting, each part's
+-- memory allocation is counted too (its own, not its inner parts'): the Lua heap grows only from the code
+-- running, so the heap size before and after a part is what it allocated (less, when the collector ran in
+-- between: then 0). Off, it costs nothing.
+-------------------------------------------------------------------------------
+local perf = rawget(_G, "ModPerf")
+local perfCall = type(perf) == "table" and type(perf.Call) == "function" and perf.Call or nil
+local heapKB = collectgarbage
+local counting, allocBy, allocSince = false, {}, 0   -- [part] = KB allocated while counting
+local depth, inner = 0, {}                      -- inner[depth]: KB allocated by parts inside the current one
+function ns.Try(where, fn, ...)
+    if not counting then
+        local ok, a, b, c
+        if perfCall then ok, a, b, c = perfCall("BeastCommander", where, fn, ...) else ok, a, b, c = pcall(fn, ...) end
+        if not ok then ns.ReportError(a) end
+        return ok, a, b, c
+    end
+    depth = depth + 1
+    inner[depth] = 0
+    local before = heapKB("count")
+    local ok, a, b, c
+    if perfCall then ok, a, b, c = perfCall("BeastCommander", where, fn, ...) else ok, a, b, c = pcall(fn, ...) end
+    local used = heapKB("count") - before
+    if used < 0 then used = 0 end
+    local own = used - inner[depth]
+    depth = depth - 1
+    if depth > 0 then inner[depth] = inner[depth] + used end
+    if where and own > 0 then allocBy[where] = (allocBy[where] or 0) + own end
+    if not ok then ns.ReportError(a) end
+    return ok, a, b, c
+end
+
+-- Start counting allocations, or stop and return the biggest: { { part, KB }, ... }, seconds counted.
+function ns.CountAllocations(on)
+    if on then
+        wipe(allocBy)
+        counting, allocSince, depth = true, GetTime(), 0
+        return
+    end
+    counting = false
+    local list = {}
+    for part, kb in pairs(allocBy) do list[#list + 1] = { part, kb } end
+    table.sort(list, function(x, y) return x[2] > y[2] end)
+    return list, GetTime() - allocSince
+end
+function ns.CountingAllocations() return counting end
+
+-- A frame script set under a name (see ns.Try). Without ModPerf it's set as it is (so frame scripts are only
+-- in /bcmd mem's count with ModPerf installed).
+function ns.Script(frame, script, where, fn)
+    if not perfCall or type(fn) ~= "function" then return frame:SetScript(script, fn) end
+    return frame:SetScript(script, function(...) ns.Try(where, fn, ...) end)
+end
+
+-- A script hooked under a name (frame:HookScript, see ns.Try).
+function ns.HookScript(frame, script, where, fn)
+    if not perfCall or type(fn) ~= "function" then return frame:HookScript(script, fn) end
+    return frame:HookScript(script, function(...) ns.Try(where, fn, ...) end)
+end
+
+-- An event handler's part name: the file that registered it, and the event ("Ring: UNIT_HEALTH"). Worked out
+-- once, when it's registered, so it's a fixed string.
+local function PartName(event)
+    local file
+    local stack = type(debugstack) == "function" and debugstack(3, 1, 0)
+    if type(stack) == "string" then file = stack:match("([%w_]+)%.lua") end
+    return (file or "BeastCommander") .. ": " .. event
+end
+
+-- C_Timer.After under a name (see ns.Try); by default the file it's called from ("Ring: a timer").
+function ns.After(delay, fn, where)
+    if not where then where = PartName("a timer") end
+    C_Timer.After(delay, function() ns.Try(where, fn) end)
+end
+
+-------------------------------------------------------------------------------
+-- Events: many handlers per event, each run on its own (ns.Try).
 -------------------------------------------------------------------------------
 local eventFrame = CreateFrame("Frame")
 local handlers = {}
@@ -97,27 +176,26 @@ eventFrame:SetScript("OnEvent", function(_, event, ...)
     local list = handlers[event]
     if not list then return end
     for i = 1, #list do
-        local ok, err = pcall(list[i], event, ...)
-        if not ok then ns.ReportError(err) end
+        local h = list[i]
+        ns.Try(h.where, h.fn, event, ...)
     end
 end)
 
-function ns.On(event, fn)
+-- where (optional): the part's name; by default the file and the event
+function ns.On(event, fn, where)
     if not handlers[event] then
         if not pcall(eventFrame.RegisterEvent, eventFrame, event) then return false end
         handlers[event] = {}
     end
-    table.insert(handlers[event], fn)
+    table.insert(handlers[event], { fn = fn, where = where or PartName(event) })
     return true
 end
 
-function ns.OnUnit(event, unit, fn)
+function ns.OnUnit(event, unit, fn, where)
     local f = CreateFrame("Frame")
     if not pcall(f.RegisterUnitEvent, f, event, unit) then return false end
-    f:SetScript("OnEvent", function(_, ...)
-        local ok, err = pcall(fn, ...)
-        if not ok then ns.ReportError(err) end
-    end)
+    where = where or PartName(event .. " (" .. unit .. ")")
+    f:SetScript("OnEvent", function(_, ...) ns.Try(where, fn, ...) end)
     return true
 end
 
@@ -200,13 +278,48 @@ local function Help()
     ns.Print("/beastcommander               - settings (also: click the ring in Edit Mode)")
     ns.Print("/beastcommander lock | unlock | reset")
     ns.Print("/beastcommander bestiary      - the Bestiary: tameable beasts and rares by family")
+    ns.Print("/beastcommander learning      - show what you're learning from your pet (learntest: a preview)")
+    ns.Print("/beastcommander petstats      - your pet's stats as the game reports them")
     ns.Print("/beastcommander opacity <20-100>    - background opacity (now " .. ns.db.bgOpacity .. "%)")
     ns.Print("/beastcommander brightness <40-160> - background brightness (now " .. ns.db.bgBrightness .. "%)")
     ns.Print("/beastcommander scale <0.6-1.6> - ring size (now " .. ns.db.scale .. ")")
     ns.Print("/beastcommander pet | look     - what the game reports, for bug reports")
     ns.Print("/beastcommander cdlog         - log ability cooldown readings as they change (again to stop)")
     ns.Print("/beastcommander range         - test whether the game tells pet-to-target range (again to stop)")
+    ns.Print("/beastcommander mem           - memory before and after clearing garbage; counts what allocates, again to show it")
+    ns.Print("/beastcommander power         - which pet power events came since last asked, and whether focus is readable")
     if #ns.errors > 0 then ns.Print("Errors this session: " .. #ns.errors .. " (first: " .. ns.errors[1] .. ")") end
+end
+
+-- How much of Beast Commander's memory is garbage waiting to be collected (the addon list and ModPerf count
+-- it too). A full collection makes the game hitch for a moment, so not in combat.
+ns.debug.mem = function()
+    local update, get = rawget(_G, "UpdateAddOnMemoryUsage"), rawget(_G, "GetAddOnMemoryUsage")
+    if not (update and get) then ns.Print("The game doesn't report addon memory.") return end
+    if InCombatLockdown() then ns.Print("Try again out of combat.") return end
+    update()
+    local before = get("BeastCommander")
+    collectgarbage("collect")
+    update()
+    local after = get("BeastCommander")
+    ns.Print(("memory: %.1f MB, %.1f MB after clearing garbage (all addons' garbage was cleared)."):format(
+        (before or 0) / 1024, (after or 0) / 1024))
+    -- what made the garbage: the first time, start counting each part's allocations; the next, show them
+    if not ns.CountingAllocations() then
+        ns.CountAllocations(true)
+        ns.Print("Counting what each part allocates now. Play a while (a fight helps), then /bcmd mem again.")
+        return
+    end
+    local list, secs = ns.CountAllocations(false)
+    local total = 0
+    for _, e in ipairs(list) do total = total + e[2] end
+    ns.Print(("allocated in the last %d s: %.1f MB (%.0f KB/s) by its named parts; the biggest:"):format(
+        secs, total / 1024, total / math.max(1, secs)))
+    for i = 1, math.min(8, #list) do
+        ns.Print(("  %-40s %8.0f KB  (%.1f KB/s)"):format(list[i][1], list[i][2], list[i][2] / math.max(1, secs)))
+    end
+    if #list == 0 then ns.Print("  nothing") end
+    ns.Print("Counting stopped (/bcmd mem starts it again).")
 end
 
 _G.SLASH_BEASTCOMMANDER1 = "/beastcommander"

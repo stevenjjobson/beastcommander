@@ -210,15 +210,19 @@ local themed, accents = {}, {}
 
 -- Give a ButtonFrameTemplate window the background (under its border and portrait). It stops at the bottom
 -- bar (26 up: where the windows' insets end), which keeps Blizzard's own texture.
-function Look.Themed(win)
-    local bg = win:CreateTexture(nil, "BACKGROUND", nil, 6)
-    bg:SetPoint("TOPLEFT", 2, -21)
-    bg:SetPoint("BOTTOMRIGHT", -2, 26)
-    local lift = win:CreateTexture(nil, "BACKGROUND", nil, 7)
-    lift:SetAllPoints(bg)
-    lift:SetTexture("Interface\\Buttons\\WHITE8x8")
-    lift:SetBlendMode("ADD")
-    themed[#themed + 1] = { bg = bg, lift = lift }
+-- The background goes behind each pane only: the top bar, the bottom bar and the gaps between the panes keep
+-- Blizzard's own frame.
+function Look.Themed(win, panes)
+    for _, pane in ipairs(panes) do
+        local bg = win:CreateTexture(nil, "BACKGROUND", nil, 6)
+        bg:SetPoint("TOPLEFT", pane, "TOPLEFT", 2, -2)
+        bg:SetPoint("BOTTOMRIGHT", pane, "BOTTOMRIGHT", -2, 2)
+        local lift = win:CreateTexture(nil, "BACKGROUND", nil, 7)
+        lift:SetAllPoints(bg)
+        lift:SetTexture("Interface\\Buttons\\WHITE8x8")
+        lift:SetBlendMode("ADD")
+        themed[#themed + 1] = { bg = bg, lift = lift }
+    end
     Look.PaintThemes()
 end
 

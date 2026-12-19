@@ -149,7 +149,7 @@ local function MakeIcon(i)
     pcall(f.cd.SetHideCountdownNumbers, f.cd, true)
     f.count = f:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
     f.count:SetPoint("BOTTOMRIGHT", 1, 0)
-    f:SetScript("OnEnter", function(self)
+    ns.Script(f, "OnEnter", "Auras: OnEnter", function(self)
         if not self.auraID then return end
         GameTooltip:SetOwner(self, "ANCHOR_BOTTOMRIGHT")
         if not (GameTooltip.SetUnitDebuffByAuraInstanceID
@@ -158,7 +158,7 @@ local function MakeIcon(i)
         end
         GameTooltip:Show()
     end)
-    f:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    ns.Script(f, "OnLeave", "Auras: OnLeave", function() GameTooltip:Hide() end)
     icons[i] = f
     return f
 end
@@ -251,11 +251,11 @@ function Auras:Init()
     handle.tex = handle:CreateTexture(nil, "ARTWORK")
     handle.tex:SetAllPoints()
     handle:SetHighlightTexture("Interface\\Buttons\\UI-PlusButton-Hilight", "ADD")
-    handle:SetScript("OnClick", function()
+    ns.Script(handle, "OnClick", "Auras: OnClick", function()
         ns.db.debuffsCollapsed = not ns.db.debuffsCollapsed
         Auras:Update()
     end)
-    handle:SetScript("OnEnter", function(self)
+    ns.Script(handle, "OnEnter", "Auras: OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_BOTTOMRIGHT")
         GameTooltip:SetText("Pet debuffs")
         GameTooltip:AddLine(ns.db.debuffsCollapsed and "Click to show them." or "Click to fold them away.",
@@ -263,20 +263,22 @@ function Auras:Init()
         GameTooltip:AddLine("Move or turn off the bar in the settings.", 0.6, 0.6, 0.6)
         GameTooltip:Show()
     end)
-    handle:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    ns.Script(handle, "OnLeave", "Auras: OnLeave", function() GameTooltip:Hide() end)
     count = handle:CreateFontString(nil, "OVERLAY", "NumberFontNormal")
     count:SetTextColor(1, 0.35, 0.3)
     for i = 1, MAX do MakeIcon(i) end
 
-    local function Later() C_Timer.After(0, function() Auras:Update() end) end
+    local function Later() ns.After(0, function() Auras:Update() end) end
     ns.OnUnit("UNIT_AURA", "pet", function() Auras:Update() end)
     ns.OnUnit("UNIT_PET", "player", Later)
     ns.On("PLAYER_ENTERING_WORLD", Later)
     -- (the preview shows while the ring is being placed: Edit Mode, or the settings window open)
     local preview = false
     C_Timer.NewTicker(0.5, function()
-        local p = Preview()
-        if p ~= preview then preview = p; Auras:Update() end
+        ns.Try("Auras: preview check", function()
+            local p = Preview()
+            if p ~= preview then preview = p; Auras:Update() end
+        end)
     end)
     Auras:Update()
 

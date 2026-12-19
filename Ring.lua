@@ -249,7 +249,7 @@ local function BuildSegment(self, s)
         cd:SetDrawEdge(false)
         cd:SetDrawBling(false)
         cd:SetHideCountdownNumbers(true)
-        cd:SetScript("OnCooldownDone", function() Ring:EndCooldown(s) end)
+        ns.Script(cd, "OnCooldownDone", "Ring: OnCooldownDone", function() Ring:EndCooldown(s) end)
         local holder = CreateFrame("Frame", nil, art)
         holder:SetAllPoints(cd)
         holder:SetFrameLevel(art:GetFrameLevel() + 2)
@@ -269,16 +269,16 @@ local function BuildSegment(self, s)
     b:SetFrameLevel(self.root:GetFrameLevel() + 5)
     b:RegisterForClicks("AnyUp")
     b:SetAttribute("useOnKeyDown", false)
-    b:HookScript("OnEnter", function() s.hl:Show(); Ring.hover = s; Ring:Tooltip(s, b) end)
-    b:HookScript("OnLeave", function() s.hl:Hide(); Ring.hover = nil; GameTooltip:Hide() end)
+    ns.HookScript(b, "OnEnter", "Ring: OnEnter", function() s.hl:Show(); Ring.hover = s; Ring:Tooltip(s, b) end)
+    ns.HookScript(b, "OnLeave", "Ring: OnLeave", function() s.hl:Hide(); Ring.hover = nil; GameTooltip:Hide() end)
     s.button = b
     if s.kind == "ability" then
         -- drop a pet ability (dragged from the pet's spellbook or bar) here to put it on this slice
-        b:HookScript("OnReceiveDrag", function() Ring:DropAbility(s) end)
+        ns.HookScript(b, "OnReceiveDrag", "Ring: OnReceiveDrag", function() Ring:DropAbility(s) end)
         -- shift-drag a slice onto another to swap the two
         b:RegisterForDrag("LeftButton")
-        b:HookScript("OnDragStart", function() Ring:DragAbility(s) end)
-        b:HookScript("OnDragStop", function() Ring:DragEnded() end)
+        ns.HookScript(b, "OnDragStart", "Ring: OnDragStart", function() Ring:DragAbility(s) end)
+        ns.HookScript(b, "OnDragStop", "Ring: OnDragStop", function() Ring:DragEnded() end)
     end
 
     if s.kind == "stance" or s.kind == "move" then
@@ -388,11 +388,11 @@ function Ring:BuildModes(s)
         b:SetAttribute("pc-seg", "seg_" .. s.key)
         b:SetAttribute("type", "macro")
         self.root:WrapScript(b, "OnClick", MODE_SNIPPET)
-        b:HookScript("PostClick", function() Ring:PaintCycles(); Ring:UpdateTooltip() end)
-        b:HookScript("OnEnter", function()
+        ns.HookScript(b, "PostClick", "Ring: PostClick", function() Ring:PaintCycles(); Ring:UpdateTooltip() end)
+        ns.HookScript(b, "OnEnter", "Ring: OnEnter", function()
             s.hl:Show(); Ring.hover = s; s.hoverButton = b; Ring:Tooltip(s, b)
         end)
-        b:HookScript("OnLeave", function()
+        ns.HookScript(b, "OnLeave", "Ring: OnLeave", function()
             s.hl:Hide(); Ring.hover = nil; s.hoverButton = nil; GameTooltip:Hide()
         end)
         m.button = b
@@ -517,14 +517,14 @@ local function BuildCentre(self)
     b:SetAttribute("*macrotext2", "/petfollow")
     b:SetAttribute("shift-type2", "macro")
     b:SetAttribute("shift-macrotext2", "")
-    b:HookScript("PostClick", function(_, button)
+    ns.HookScript(b, "PostClick", "Ring: PostClick", function(_, button)
         if button == "RightButton" and IsShiftKeyDown() then ns.Options:Show(true) end
         if button == "LeftButton" and not UnitExists("pet") then Ring.noneClickAt = GetTime() end
     end)
     b:SetAttribute("_onstate-petstate", CENTRE_SNIPPET)
     RegisterStateDriver(b, "petstate", "[@pet,dead] dead; [nopet] none; alive")
-    b:HookScript("OnEnter", function() c.hl:Show(); Ring.hover = c; Ring:Tooltip(c, b) end)
-    b:HookScript("OnLeave", function() c.hl:Hide(); Ring.hover = nil; GameTooltip:Hide() end)
+    ns.HookScript(b, "OnEnter", "Ring: OnEnter", function() c.hl:Show(); Ring.hover = c; Ring:Tooltip(c, b) end)
+    ns.HookScript(b, "OnLeave", "Ring: OnLeave", function() c.hl:Hide(); Ring.hover = nil; GameTooltip:Hide() end)
     c.button = b
     self.centre = c
 end
@@ -579,22 +579,22 @@ local function BuildMover(self)
     fill:SetTexture(ns.MEDIA .. "disc")
     fill:SetVertexColor(0.25, 0.6, 1, 0.14)
     look:Hide()
-    m:SetScript("OnShow", function() look:Show() end)
-    m:SetScript("OnHide", function() look:Hide() end)
+    ns.Script(m, "OnShow", "Ring: OnShow", function() look:Show() end)
+    ns.Script(m, "OnHide", "Ring: OnHide", function() look:Hide() end)
     m.label = m:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
     m.label:SetPoint("BOTTOM", m, "TOP", 0, 2)
-    m:SetScript("OnDragStart", function()
+    ns.Script(m, "OnDragStart", "Ring: OnDragStart", function()
         if InCombatLockdown() then return end
         m.dragged = true
         self.root:StartMoving()
     end)
-    m:SetScript("OnDragStop", function()
+    ns.Script(m, "OnDragStop", "Ring: OnDragStop", function()
         self.root:StopMovingOrSizing()
         local p, _, rp, x, y = self.root:GetPoint()
         local t4 = ns.db.point
         t4[1], t4[2], t4[3], t4[4] = p, rp, x, y
     end)
-    m:SetScript("OnMouseUp", function(_, button)
+    ns.Script(m, "OnMouseUp", "Ring: OnMouseUp", function(_, button)
         if not m.dragged and button == "LeftButton" then ns.Options:Show(true) end
         m.dragged = nil
     end)
@@ -643,7 +643,7 @@ function Ring:Init()
     -- Released your pet: the portrait turns to taming a new one.
     local function Abandoned()
         Ring.dismissedAt = GetTime()      -- (gone mid-fight because you released it, not dead)
-        C_Timer.After(0.3, function() Ring:SetReleased() end)
+        ns.After(0.3, function() Ring:SetReleased() end)
     end
     if C_PetInfo and C_PetInfo.PetAbandon then hooksecurefunc(C_PetInfo, "PetAbandon", Abandoned) end
     if rawget(_G, "PetAbandon") then hooksecurefunc("PetAbandon", Abandoned) end
@@ -667,15 +667,16 @@ function Ring:Init()
     for _, ev in ipairs({ "PLAYER_CONTROL_LOST", "PLAYER_CONTROL_GAINED", "TAXIMAP_CLOSED" }) do
         ns.On(ev, function()
             Ring:ApplyVisibility()
-            C_Timer.After(0.6, function() Ring:ApplyVisibility() end)
+            ns.After(0.6, function() Ring:ApplyVisibility() end)
         end)
     end
     -- Lone Wolf comes and goes with talents.
     for _, ev in ipairs({ "CHARACTER_POINTS_CHANGED", "PLAYER_TALENT_UPDATE", "ACTIVE_TALENT_GROUP_CHANGED" }) do
         ns.On(ev, function() Ring:ApplyVisibility() end)
     end
-    ns.On("PET_BAR_UPDATE_COOLDOWN", function(ev) Ring:UpdateCooldowns(ev) end)
-    ns.On("SPELL_UPDATE_COOLDOWN", function(ev) Ring:UpdateCooldowns(ev) end)
+    -- (SPELL_UPDATE_COOLDOWN comes with every cast and global cooldown of yours too: batched, see Ring:Queue)
+    ns.On("PET_BAR_UPDATE_COOLDOWN", function(ev) Ring:Queue("cooldowns", ev) end)
+    ns.On("SPELL_UPDATE_COOLDOWN", function(ev) Ring:Queue("cooldowns", ev) end)
     -- (only for /beastcommander cdlog: does the game tell us when the pet casts?)
     -- A pet cast: the next cooldown reading for that ability says how long its own cooldown is (0: none,
     -- only the pet's global cooldown), kept in BeastCommanderDB.learned for the tooltip.
@@ -713,12 +714,41 @@ function Ring:Init()
         Ring:WatchDeath(); Ring:SetupActions(); Ring:Refresh(); Ring:Paint()
         Ring:UpdateNoneMacro()      -- (a new pet after taming: the portrait calls it again, not Tame Beast)
     end)
-    ns.OnUnit("UNIT_HEALTH", "pet", function() Ring:WatchDeath(); Ring:PaintHealth() end)
-    ns.OnUnit("UNIT_MAXHEALTH", "pet", function() Ring:PaintHealth() end)
-    if not ns.OnUnit("UNIT_POWER_FREQUENT", "pet", function() Ring:PaintFocus() end) then
-        ns.OnUnit("UNIT_POWER_UPDATE", "pet", function() Ring:PaintFocus() end)
+    ns.OnUnit("UNIT_HEALTH", "pet", function() Ring:WatchDeath(); Ring:Queue("health") end)
+    ns.OnUnit("UNIT_MAXHEALTH", "pet", function() Ring:Queue("health") end)
+    -- Only focus: the pet's happiness is a power too, and it drains all the time (ModPerf: ten repaints a
+    -- second with no fight). An unreadable token might be focus, so it repaints.
+    -- (each kind goes through its own named part for /modperf, and is counted for /bcmd power)
+    local function Noop() end
+    local powerSeen, powerSince = {}, GetTime()
+    local function FocusChanged(event, _, token)
+        token = ns.Readable(token)
+        local kind = (event or "?") .. " " .. (token or "(kind hidden)")
+        powerSeen[kind] = (powerSeen[kind] or 0) + 1
+        if token == "FOCUS" then
+            ns.Try("Ring: power event, focus", Ring.Queue, Ring, "focus")
+        elseif token == nil then
+            ns.Try("Ring: power event, kind hidden", Ring.Queue, Ring, "focus")
+        elseif token == "HAPPINESS" then
+            ns.Try("Ring: power event, happiness (skipped)", Noop)
+        else
+            ns.Try("Ring: power event, other kind (skipped)", Noop)
+        end
     end
-    ns.OnUnit("UNIT_MAXPOWER", "pet", function() Ring:PaintFocus() end)
+    ns.debug.power = function()
+        local secs = math.max(1, GetTime() - powerSince)
+        ns.Print(("pet power events in the last %d s (and per second):"):format(secs))
+        for kind, n in pairs(powerSeen) do ns.Print(("  %s: %d (%.1f/s)"):format(kind, n, n / secs)) end
+        local f = ns.Readable(UnitPower("pet", (Enum and Enum.PowerType and Enum.PowerType.Focus) or 2))
+        ns.Print("  focus readable now: " .. (f ~= nil and ("yes, " .. f) or "no (hidden)")
+            .. ", in combat: " .. tostring(InCombatLockdown()))
+        wipe(powerSeen)
+        powerSince = GetTime()
+    end
+    if not ns.OnUnit("UNIT_POWER_FREQUENT", "pet", FocusChanged) then
+        ns.OnUnit("UNIT_POWER_UPDATE", "pet", FocusChanged)
+    end
+    ns.OnUnit("UNIT_MAXPOWER", "pet", FocusChanged)
     ns.OnUnit("UNIT_HAPPINESS", "pet", function() Ring:LearnFeeding(); Ring:Paint(); Ring:UpdateTooltip() end)
     -- (the event's unit isn't documented as the pet or you: listen for both)
     ns.OnUnit("UNIT_PET_EXPERIENCE", "pet", function() Ring:UpdateTooltip() end)
@@ -736,7 +766,7 @@ function Ring:Init()
     for _, ev in ipairs({ "PET_STABLE_SHOW", "PET_STABLE_UPDATE", "PET_STABLE_CLOSED" }) do
         ns.On(ev, function() Ring:Refresh() end)
     end
-    ns.On("UNIT_FLAGS", function(_, unit) if unit == "pet" then Ring:WatchDeath(); Ring:Refresh() end end)
+    ns.OnUnit("UNIT_FLAGS", "pet", function() Ring:WatchDeath(); Ring:Refresh() end)
     -- Edit Mode: show the mover while it's open (the same callbacks OpenMap - MiniMap and ForeverCore use).
     if EventRegistry and EventRegistry.RegisterCallback then
         EventRegistry:RegisterCallback("EditMode.Enter", function() Ring.editMode = true; Ring:ApplyLock() end, Ring)
@@ -748,19 +778,14 @@ function Ring:Init()
     end
     -- ClassAct and SidePane don't announce setting changes: look again every couple of seconds.
     -- The pet's reach changes as it moves, and no event says so: look five times a second.
-    C_Timer.NewTicker(0.2, function()
-        local ok, err = pcall(Ring.UpdateRange, Ring)
-        if not ok then ns.ReportError(err) end
-    end)
+    C_Timer.NewTicker(0.2, function() ns.Try("Ring: range check", Ring.UpdateRange, Ring) end)
     C_Timer.NewTicker(2, function()
-        local ok, err = pcall(Ring.Paint, Ring)
-        if not ok then ns.ReportError(err) end
-        ok, err = pcall(Ring.HungryRepeat, Ring)
-        if not ok then ns.ReportError(err) end
+        ns.Try("Ring: 2-second repaint", Ring.Paint, Ring)
+        ns.Try("Ring: hungry sound repeat", Ring.HungryRepeat, Ring)
         Ring:Clock()
         -- keep the feeding time on an open portrait / bottom-button tooltip current
         local h = Ring.hover
-        if h and (h.key == "centre" or h.kind == "mend") then Ring:UpdateTooltip() end
+        if h and (h.key == "centre" or h.kind == "mend") then ns.Try("Ring: tooltip", Ring.UpdateTooltip, Ring) end
     end)
 
     if not ns.db.tipShown then
@@ -1024,7 +1049,7 @@ end
 
 -- The drag ended. Dropped somewhere other than a slice: put the ability back where it was.
 function Ring:DragEnded()
-    C_Timer.After(0, function()
+    ns.After(0, function()
         local from = Ring.dragFrom
         Ring.dragFrom = nil
         if from and not InCombatLockdown() and GetCursorInfo() == "petaction" then
@@ -1070,15 +1095,16 @@ function Ring:Reread()
     self:Refresh()
     if self.rereadPending then return end
     self.rereadPending = true
-    C_Timer.After(0.5, function()
+    ns.After(0.5, function()
         Ring.rereadPending = nil
         Ring:SetupActions()
         Ring:Refresh()
-    end)
+    end, "Ring: reading the pet bar again")
 end
 
 function Ring:SetupActions()
     if not self.root then return end
+    Ring.ForgetCosts()      -- (a new pet or rank can cost differently)
     self:ReadState()
     ns.RunOutOfCombat(function()
         -- Dash: its own slice, or right-click on the movement slice when it's on the pet's bar
@@ -1134,6 +1160,7 @@ end
 function Ring:SetPetDead(dead)
     dead = dead and true or false
     if (ns.db.petDead or false) == dead then return end
+    if not dead then self.revivedAt = GetTime() end
     ns.db.petDead = dead
     self:UpdateNoneMacro()
     self:Refresh()
@@ -1287,7 +1314,7 @@ function Ring:TameStarted()
     self.taming = { start = GetTime(), dur = dur }
     if not self.tameDriver then
         self.tameDriver = CreateFrame("Frame", nil, self.art)
-        self.tameDriver:SetScript("OnUpdate", function() Ring:PaintTaming() end)
+        ns.Script(self.tameDriver, "OnUpdate", "Ring: taming fill", function() Ring:PaintTaming() end)
     end
     self.tameDriver:Show()
     self:PaintTaming()
@@ -1297,12 +1324,13 @@ function Ring:TameStopped()
     if not self.taming then return end
     self.taming = nil
     if self.tameDriver then self.tameDriver:Hide() end
-    self:PaintHealth()
+    self:Queue("health")
 end
 
 function Ring:PaintTaming()
     local t = self.taming
     if not t then return end
+    if self.healthRing then self.healthRing.lit = nil end      -- (the taming fill draws on the health pieces)
     local frac = (GetTime() - t.start) / t.dur
     if frac >= 1.05 then self:TameStopped() return end
     for i, tick in ipairs(self.ticks) do
@@ -1403,7 +1431,7 @@ function Ring:Refresh()
         c.icon:SetAlpha(0.7)
         c.icon:SetShown(not alive)
     end
-    self:PaintHealth()
+    self:Queue("ring")
     -- The pet bar changed (stance, autocast, pet called or died): redraw an open tooltip to match.
     self:UpdateTooltip()
 end
@@ -1598,7 +1626,7 @@ end
 function Ring:BuildTicker()
     local t = CreateFrame("Frame", nil, self.art)
     local wait = 0
-    t:SetScript("OnUpdate", function(_, elapsed)
+    ns.Script(t, "OnUpdate", "Ring: cooldown countdown", function(_, elapsed)
         wait = wait - elapsed
         if wait > 0 then return end
         wait = 0.1
@@ -1628,7 +1656,25 @@ local function HealthAt(h, x)
 end
 
 -- What an ability costs: the amount and the power's name (Focus).
+-- An ability's focus cost, remembered (the game hands back a new table each time it's asked, and the
+-- shading asks on every focus change). Forgotten whenever the pet's abilities are read again
+-- (Ring:SetupActions), so a new rank's cost comes through. A "no cost" answer is only kept out of combat,
+-- where the numbers can't be hidden.
+local costCache = {}
+local ReadCost
 local function Cost(spellID)
+    if not spellID then return nil end
+    local c = costCache[spellID]
+    if c == nil then
+        local n, label = ReadCost(spellID)
+        if n then c = { n, label } elseif not InCombatLockdown() then c = false end
+        if c ~= nil then costCache[spellID] = c end
+        return n, label
+    end
+    if c then return c[1], c[2] end
+end
+function Ring.ForgetCosts() wipe(costCache) end
+ReadCost = function(spellID)
     if not (spellID and C_Spell and C_Spell.GetSpellPowerCost) then return nil end
     local ok, costs = pcall(C_Spell.GetSpellPowerCost, spellID)
     if not ok or type(costs) ~= "table" then return nil end
@@ -1658,8 +1704,8 @@ local function RangeUnit()
 end
 
 -- true / false / nil (nothing to check against), or a secret boolean in combat.
-function Ring:InRange(a)
-    local unit = RangeUnit()
+function Ring:InRange(a, unit)
+    unit = unit or RangeUnit()
     if not (unit and a and a.spellID and C_Spell and C_Spell.IsSpellInRange) then return nil end
     local ok, v = pcall(C_Spell.IsSpellInRange, a.spellID, unit)
     if ok then return v end
@@ -1670,12 +1716,23 @@ function Ring:UpdateRange()
     if not RANGE_CLEAR and CreateColor then
         RANGE_CLEAR, RANGE_OUT = CreateColor(0, 0, 0, 0), CreateColor(0.85, 0.1, 0.08, 0.42)
     end
-    local alive = self:PetState() == "alive"
+    -- Nothing to check (ring hidden, no live pet, nothing to attack): clear the shading once, then rest.
+    local unit
+    if self.root:IsVisible() and self:PetState() == "alive" then unit = RangeUnit() end
+    if not unit then
+        if self.rangeShaded ~= false then
+            for _, s in ipairs(SEGMENTS) do
+                if s.shadeRange then s.shadeRange:SetVertexColor(0, 0, 0, 0) end
+            end
+            self.rangeShaded = false
+        end
+        return
+    end
+    self.rangeShaded = true
     for _, s in ipairs(SEGMENTS) do
         if s.shadeRange then
             local a = self.abilities and self.abilities[s.n]
-            local v
-            if alive then v = self:InRange(a) end      -- (no "and/or": that would test a secret value)
+            local v = self:InRange(a, unit)
             if ns.IsSecret(v) then
                 if s.shadeRange.SetVertexColorFromBoolean and RANGE_CLEAR then
                     s.shadeRange:SetVertexColorFromBoolean(v, RANGE_CLEAR, RANGE_OUT)
@@ -1691,6 +1748,39 @@ function Ring:UpdateRange()
     end
 end
 
+-------------------------------------------------------------------------------
+-- Batched repaints. Health, focus and cooldown events can come many times a second in a fight, and each
+-- repaint asks the game for 60 tick colours (the values are secret in combat, so it can't be skipped when
+-- nothing changed). The first event paints at once; more within QUEUE_GAP wait and are painted together.
+-------------------------------------------------------------------------------
+local QUEUE_GAP = 0.1
+local queued, queueWaiting = {}, false
+function Ring:Flush()
+    self.flushedAt = GetTime()
+    local cd, health, focus = queued.cooldowns, queued.health, queued.focus
+    queued.cooldowns, queued.health, queued.focus = nil, nil, nil
+    if cd then ns.Try("Ring: cooldowns", self.UpdateCooldowns, self, cd ~= true and cd or nil) end
+    if health then ns.Try("Ring: health ring", self.PaintHealth, self) end
+    if focus then ns.Try("Ring: focus ring", self.PaintFocus, self) end
+end
+-- what: "health", "focus", "ring" (both) or "cooldowns" (event: the cooldown event, for /bcmd cdlog)
+function Ring:Queue(what, event)
+    if what == "cooldowns" and self.cdlog then self:UpdateCooldowns(event) return end
+    if what == "ring" then
+        queued.health, queued.focus = true, true
+    else
+        queued[what] = event or true
+    end
+    if queueWaiting then return end
+    local wait = (self.flushedAt or 0) + QUEUE_GAP - GetTime()
+    if wait <= 0 then self:Flush() return end
+    queueWaiting = true
+    ns.After(wait, function()
+        queueWaiting = false
+        Ring:Flush()
+    end, "Ring: batched repaint")
+end
+
 function Ring.FocusColor()
     local c = PowerBarColor and PowerBarColor.FOCUS
     if c and c.r then return c.r, c.g, c.b end
@@ -1698,33 +1788,69 @@ function Ring.FocusColor()
 end
 
 -- The focus ring. UnitPowerPercent evaluates the curve itself, so this works in combat too.
-function Ring:PaintFocus()
-    if not self.focusTicks then return end
+-- How many of the 60 pieces a share lights: piece i is lit when (i - 0.5) / TICKS <= frac.
+local function LitCount(frac)
+    return math.max(0, math.min(TICKS, math.floor(frac * TICKS + 0.5)))
+end
+
+-- Plain numbers: pieces 1..lit in r, g, b, the rest clear; only the pieces that change are touched. The last
+-- drawing is kept in ring.lit / ring.r, g, b (lit nil: unknown, paint them all).
+local function PaintLit(pieces, ring, lit, r, g, b)
+    local from, to = 1, TICKS
+    if ring.lit and ring.r == r and ring.g == g and ring.b == b then
+        if ring.lit == lit then return end
+        from, to = math.min(ring.lit, lit) + 1, math.max(ring.lit, lit)
+    end
+    for i = from, to do
+        pieces[i]:SetVertexColor(r, g, b, i <= lit and 1 or 0)
+    end
+    ring.lit, ring.r, ring.g, ring.b = lit, r, g, b
+end
+
+-- Hidden numbers (the pet's focus always, its health in combat): each piece's alpha comes from its own step
+-- curve (0 below the piece's share, 1 from it). Number curves give back numbers, so nothing is left for the
+-- garbage collector; colour curves gave back a new colour object per piece (ModPerf: 41 of 43 MB garbage).
+-- SetVertexColor takes the hidden numbers as they are.
+function Ring:PaintFocusPieces()
+    local fr, fg, fb = Ring.FocusColor()
+    local curves = self.alphaCurves
+    for i, t in ipairs(self.focusTicks) do
+        local ok, a = pcall(UnitPowerPercent, "pet", FOCUS, false, curves[i])
+        if ok then t:SetVertexColor(fr, fg, fb, a) else t:SetVertexColor(0, 0, 0, 0) end
+    end
+end
+
+function Ring:PaintFocusShades()
     for _, s in ipairs(SEGMENTS) do
         if s.kind == "ability" or s.kind == "dash" then self:PaintFocusShade(s) end
     end
+end
+
+function Ring:PaintFocus()
+    if not self.focusTicks then return end
+    ns.Try("Ring: focus shading on slices", self.PaintFocusShades, self)
+    self.focusRing = self.focusRing or {}
     if self:PetState() ~= "alive" then
-        for _, t in ipairs(self.focusTicks) do t:SetVertexColor(0, 0, 0, 0) end
+        PaintLit(self.focusTicks, self.focusRing, 0, 0, 0, 0)
         return
     end
-    if self.focusCurves and UnitPowerPercent then
-        for i, t in ipairs(self.focusTicks) do
-            local ok, color = pcall(UnitPowerPercent, "pet", FOCUS, false, self.focusCurves[i])
-            if ok and color and color.GetRGBA then t:SetVertexColor(color:GetRGBA()) end
-        end
-        return
-    end
-    -- No curves on this client: plain numbers, out of combat only.
+    -- Plain numbers if the game gives them: only the pieces that changed are repainted.
     local p, max = ns.Readable(UnitPower("pet", FOCUS)), ns.Readable(UnitPowerMax("pet", FOCUS))
-    if not p or not max or max <= 0 then return end
-    local r, g, b = Ring.FocusColor()
-    for i, t in ipairs(self.focusTicks) do
-        t:SetVertexColor(r, g, b, (i - 0.5) / TICKS <= p / max and 1 or 0)
+    if type(p) == "number" and type(max) == "number" and max > 0 then
+        local r, g, b = Ring.FocusColor()
+        PaintLit(self.focusTicks, self.focusRing, LitCount(p / max), r, g, b)
+        return
+    end
+    -- Hidden (on Forever the pet's focus is hidden even out of combat): 60 number lookups.
+    self.focusRing.lit = nil
+    if self.alphaCurves and UnitPowerPercent then
+        ns.Try("Ring: focus ring in combat (60 lookups)", self.PaintFocusPieces, self)
     end
 end
 
 -- An ability's "not enough focus" darkening: a step at its cost as a share of the pet's maximum focus.
--- Built per ability and rebuilt when the cost or maximum changes.
+-- Built per ability and rebuilt when the cost or maximum changes. Number curves (see PaintFocusPieces): the
+-- shade's alpha, and the icon's brightness.
 function Ring:FocusShadeCurves(s, a)
     local cost = a and a.spellID and Cost(a.spellID)
     local max = ns.Readable(UnitPowerMax("pet", FOCUS))
@@ -1734,16 +1860,16 @@ function Ring:FocusShadeCurves(s, a)
     if thr == s.focusThr then return end
     s.focusThr = thr
     s.focusShadeCurve, s.focusIconCurve = nil, nil
-    if not (thr and C_CurveUtil and C_CurveUtil.CreateColorCurve and CreateColor) then return end
+    if not (thr and C_CurveUtil and C_CurveUtil.CreateCurve) then return end
     local function Step(below, above)
-        local c = C_CurveUtil.CreateColorCurve()
+        local c = C_CurveUtil.CreateCurve()
         if Enum.LuaCurveType then c:SetType(Enum.LuaCurveType.Step) end
-        c:AddPoint(0, CreateColor(below[1], below[2], below[3], below[4]))
-        c:AddPoint(math.min(thr, 1), CreateColor(above[1], above[2], above[3], above[4]))
+        c:AddPoint(0, below)
+        c:AddPoint(math.min(thr, 1), above)
         return c
     end
-    s.focusShadeCurve = Step({ 0, 0, 0, 0.5 }, { 0, 0, 0, 0 })
-    s.focusIconCurve = Step({ 0.45, 0.45, 0.45, 1 }, { 1, 1, 1, 1 })
+    s.focusShadeCurve = Step(0.5, 0)        -- shade alpha
+    s.focusIconCurve = Step(0.45, 1)        -- icon brightness
 end
 
 function Ring:PaintFocusShade(s)
@@ -1758,43 +1884,48 @@ function Ring:PaintFocusShade(s)
         s.shadeFocus:SetVertexColor(0, 0, 0, 0)
         return
     end
-    self:FocusShadeCurves(s, a)
-    if s.focusShadeCurve and UnitPowerPercent then
-        local ok, c = pcall(UnitPowerPercent, "pet", FOCUS, false, s.focusShadeCurve)
-        if ok and c and c.GetRGBA then s.shadeFocus:SetVertexColor(c:GetRGBA()) end
+    -- Plain numbers when the game gives them; curves when focus is hidden.
+    local p = ns.Readable(UnitPower("pet", FOCUS))
+    if type(p) == "number" then
+        local cost = Cost(a.spellID)
+        local short = cost and p < cost
+        s.shadeFocus:SetVertexColor(0, 0, 0, short and 0.5 or 0)
         if not s.unusable then
-            ok, c = pcall(UnitPowerPercent, "pet", FOCUS, false, s.focusIconCurve)
-            if ok and c and c.GetRGBA then s.icon:SetVertexColor(c:GetRGBA()) end
+            if short then s.icon:SetVertexColor(0.45, 0.45, 0.45, 1) else s.icon:SetVertexColor(1, 1, 1, 1) end
         end
         return
     end
-    -- No curves: plain numbers, out of combat only.
-    local cost = Cost(a.spellID)
-    local p = ns.Readable(UnitPower("pet", FOCUS))
-    local short = cost and type(p) == "number" and p < cost
-    s.shadeFocus:SetVertexColor(0, 0, 0, short and 0.5 or 0)
-    if short and not s.unusable then s.icon:SetVertexColor(0.45, 0.45, 0.45, 1) end
+    self:FocusShadeCurves(s, a)
+    if s.focusShadeCurve and UnitPowerPercent then
+        local ok, v = pcall(UnitPowerPercent, "pet", FOCUS, false, s.focusShadeCurve)
+        if ok then s.shadeFocus:SetVertexColor(0, 0, 0, v) end
+        if not s.unusable then
+            ok, v = pcall(UnitPowerPercent, "pet", FOCUS, false, s.focusIconCurve)
+            if ok then s.icon:SetVertexColor(v, v, v, 1) end
+        end
+    end
 end
 
 function Ring:BuildCurves(h)
-    if not (C_CurveUtil and C_CurveUtil.CreateColorCurve and CreateColor) then return end
-    local curves = {}
+    if not (C_CurveUtil and C_CurveUtil.CreateColorCurve and C_CurveUtil.CreateCurve and CreateColor) then return end
+    -- Every piece of both rings: alpha 0 below its share, 1 from it (a number curve each, shared by both rings).
+    local alpha = {}
     for i = 1, TICKS do
-        local thr = (i - 0.5) / TICKS
-        local c = C_CurveUtil.CreateColorCurve()
-        if Enum.LuaCurveType then c:SetType(Enum.LuaCurveType.Linear) end
-        c:AddPoint(0, CreateColor(0, 0, 0, 0))
-        c:AddPoint(thr - 0.0005, CreateColor(0, 0, 0, 0))
-        local r, g, b = HealthAt(h, thr)
-        c:AddPoint(thr, CreateColor(r, g, b, 1))
-        for _, x in ipairs({ 0.5, 1 }) do
-            if x > thr then
-                r, g, b = HealthAt(h, x)
-                c:AddPoint(x, CreateColor(r, g, b, 1))
-            end
-        end
-        curves[i] = c
+        local c = C_CurveUtil.CreateCurve()
+        if Enum.LuaCurveType then c:SetType(Enum.LuaCurveType.Step) end
+        c:AddPoint(0, 0)
+        c:AddPoint((i - 0.5) / TICKS, 1)
+        alpha[i] = c
     end
+    self.alphaCurves = alpha
+    -- The health colour now, for all the lit pieces (one lookup): low -> half -> full, as HealthAt.
+    local hc = C_CurveUtil.CreateColorCurve()
+    if Enum.LuaCurveType then hc:SetType(Enum.LuaCurveType.Linear) end
+    for _, x in ipairs({ 0, 0.5, 1 }) do
+        local r, g, b = HealthAt(h, x)
+        hc:AddPoint(x, CreateColor(r, g, b, 1))
+    end
+    self.healthColorCurve = hc
     -- The bottom button: Mend Pet dims at full health; or, when the game reports happiness, Mend Pet
     -- gives way to the happiness face at full health.
     local function Step(below, full)
@@ -1804,30 +1935,30 @@ function Ring:BuildCurves(h)
         c:AddPoint(0.995, CreateColor(full[1], full[2], full[3], full[4]))
         return c
     end
-    self.curves = curves
-    -- Focus: one orange curve per piece, clear below the piece's share of focus.
-    local fr, fg, fb = Ring.FocusColor()
-    self.focusCurves = {}
-    for i = 1, TICKS do
-        local thr = (i - 0.5) / TICKS
-        local c = C_CurveUtil.CreateColorCurve()
-        if Enum.LuaCurveType then c:SetType(Enum.LuaCurveType.Step) end
-        c:AddPoint(0, CreateColor(0, 0, 0, 0))
-        c:AddPoint(thr, CreateColor(fr, fg, fb, 1))
-        self.focusCurves[i] = c
-    end
     self.mendCurve = Step({ 1, 1, 1, 0.92 }, { 0.55, 0.55, 0.55, 0.4 })
     self.mendGiveWay = Step({ 1, 1, 1, 0.92 }, { 1, 1, 1, 0 })
     self.moodCurve = Step({ 1, 1, 1, 0 }, { 1, 1, 1, 1 })
 end
 
+-- Hidden health: one colour lookup for the colour now, then each piece's alpha from its number curve.
+function Ring:PaintHealthPieces()
+    local ok, color = pcall(UnitHealthPercent, "pet", true, self.healthColorCurve)
+    if not (ok and color and color.GetRGB) then return end
+    local r, g, b = color:GetRGB()
+    local curves = self.alphaCurves
+    for i, t in ipairs(self.ticks) do
+        local okA, a = pcall(UnitHealthPercent, "pet", true, curves[i])
+        if okA then t:SetVertexColor(r, g, b, a) else t:SetVertexColor(0, 0, 0, 0) end
+    end
+end
+
 function Ring:PaintHealth()
     if not self.root then return end
-    self:PaintFocus()
     local alive = self:PetState() == "alive"
     local mend
     for _, s in ipairs(SEGMENTS) do if s.kind == "mend" then mend = s end end
     if not alive then
+        if self.healthRing then self.healthRing.lit = nil end      -- (drawn here, not by PaintLit)
         if self.taming then
             self:PaintTaming()
         else
@@ -1837,11 +1968,23 @@ function Ring:PaintHealth()
         return
     end
     local moodShown = mend and mend.moodKnown
-    if self.curves and UnitHealthPercent then
-        for i, t in ipairs(self.ticks) do
-            local ok, color = pcall(UnitHealthPercent, "pet", true, self.curves[i])
-            if ok and color and color.GetRGBA then t:SetVertexColor(color:GetRGBA()) end
+    self.healthRing = self.healthRing or {}
+    -- Plain numbers whenever the game gives them: only the pieces that changed are repainted.
+    local hp, hpMax = ns.Readable(UnitHealth("pet")), ns.Readable(UnitHealthMax("pet"))
+    if type(hp) == "number" and type(hpMax) == "number" and hpMax > 0 then
+        local frac = hp / hpMax
+        local r, g, b = HealthAt(ns.Look.HealthColors(), frac)
+        PaintLit(self.ticks, self.healthRing, LitCount(frac), r, g, b)
+        if mend then
+            local full = frac >= 0.995
+            mend.icon:SetVertexColor(1, 1, 1, (full and moodShown) and 0 or (full and 0.4 or 0.92))
+            mend.mood:SetVertexColor(1, 1, 1, (full and moodShown) and 1 or 0)
         end
+        return
+    end
+    self.healthRing.lit = nil
+    if self.alphaCurves and self.healthColorCurve and UnitHealthPercent then
+        ns.Try("Ring: health ring hidden (60 lookups)", self.PaintHealthPieces, self)
         if mend then
             local ok, color = pcall(UnitHealthPercent, "pet", true, moodShown and self.mendGiveWay or self.mendCurve)
             if ok and color and color.GetRGBA then mend.icon:SetVertexColor(color:GetRGBA()) end
@@ -1852,21 +1995,6 @@ function Ring:PaintHealth()
                 mend.mood:SetVertexColor(1, 1, 1, 0)
             end
         end
-        return
-    end
-    -- No curves on this client: plain numbers, out of combat only.
-    local hp, max = ns.Readable(UnitHealth("pet")), ns.Readable(UnitHealthMax("pet"))
-    if not hp or not max or max <= 0 then return end
-    local h = ns.Look.HealthColors()
-    local frac = hp / max
-    local r, g, b = HealthAt(h, frac)
-    for i, t in ipairs(self.ticks) do
-        t:SetVertexColor(r, g, b, (i - 0.5) / TICKS <= frac and 1 or 0)
-    end
-    if mend then
-        local full = frac >= 0.995
-        mend.icon:SetVertexColor(1, 1, 1, (full and moodShown) and 0 or (full and 0.4 or 0.92))
-        mend.mood:SetVertexColor(1, 1, 1, (full and moodShown) and 1 or 0)
     end
 end
 
@@ -1904,6 +2032,7 @@ function Ring:Paint()
     end
 
     Look.PaintThemes()
+    self:PaintLearning()
 
     local bg = Look.Background()
     local key = bg.file and tostring(bg.file) or "colour"
@@ -1949,6 +2078,93 @@ local function Hint(left, right)
 end
 
 -- An ability's cost, its cooldown (learned from the pet's casts) and what it's doing now.
+-------------------------------------------------------------------------------
+-- Learning badges: a small book on the slice of an ability whose rank your pet knows and you don't yet (you
+-- learn it when your pet uses it); a green check for a few seconds once you've learned it. Abilities not on
+-- the ring badge the portrait. ns.Learning.map comes from Training.lua: [local name] = { en, rank, label }.
+-------------------------------------------------------------------------------
+local BOOK = "Interface\\Icons\\INV_Misc_Book_09"
+local CHECK = "Interface\\RaidFrame\\ReadyCheck-Ready"
+
+local function Badge(icon, size, dx, dy)
+    local t = icon:GetParent():CreateTexture(nil, "OVERLAY", nil, 7)
+    t:SetSize(size, size)
+    t:SetPoint("CENTER", icon, "TOPRIGHT", dx, dy)
+    t:Hide()
+    return t
+end
+
+function Ring:SliceAbilityName(s)
+    if s.kind == "ability" then
+        local a = self.abilities and self.abilities[s.n]
+        return a and a.name
+    elseif s.kind == "dash" then
+        return SpellName("dash")
+    end
+end
+
+function Ring:PaintLearning()
+    if not self.root then return end
+    local map = ns.Learning and ns.Learning.map or {}
+    local now, onRing = GetTime(), {}
+    for _, s in ipairs(SEGMENTS) do
+        if (s.kind == "ability" or s.kind == "dash") and s.icon then
+            s.badge = s.badge or Badge(s.icon, 14, -3, -3)
+            local name = self:SliceAbilityName(s)
+            local L = name and map[name]
+            s.learning = L
+            if L then onRing[name] = true end
+            if s.flashUntil and now < s.flashUntil then
+                s.badge:SetTexture(CHECK); s.badge:Show()
+            elseif L then
+                s.badge:SetTexture(BOOK); s.badge:Show()
+            else
+                s.badge:Hide()
+            end
+        end
+    end
+    local extra = {}
+    for name, L in pairs(map) do if not onRing[name] then extra[#extra + 1] = L end end
+    self.learningExtra = extra
+    local c = self.centre
+    if c and c.portrait then
+        c.badge = c.badge or Badge(c.portrait, 18, -12, -12)
+        c.badge:SetTexture(BOOK)
+        c.badge:SetShown(#extra > 0)
+    end
+end
+
+-- Just learned these (local names): their slices show a green check for a few seconds.
+function Ring:FlashLearned(names)
+    local until_ = GetTime() + 4
+    for _, s in ipairs(SEGMENTS) do
+        local name = (s.kind == "ability" or s.kind == "dash") and self:SliceAbilityName(s)
+        if name and names[name] then s.flashUntil = until_ end
+    end
+    self:PaintLearning()
+    ns.After(4.1, function() Ring:PaintLearning() end)
+end
+
+-- /bcmd learntest: show the book on your first ability's slice for a few seconds, then the green check.
+ns.debug.learntest = function()
+    local name
+    for _, s in ipairs(SEGMENTS) do
+        if s.kind == "ability" then name = Ring:SliceAbilityName(s) end
+        if name then break end
+    end
+    if not name then ns.Print("No ability on the ring to show it on.") return end
+    ns.Learning = ns.Learning or { map = {} }
+    local real = ns.Learning.map
+    ns.Learning.map = { [name] = { label = name .. " (preview)" } }
+    Ring:PaintLearning()
+    ns.Print(("Preview: the book on %s for 6 seconds (hover it for the tooltip), then the learned check."):format(name))
+    ns.After(6, function()
+        ns.Learning.map = real or {}
+        Ring:FlashLearned({ [name] = true })
+        if ns.Learning.Refresh then ns.Learning.Refresh() end
+    end)
+end
+
 function Ring:AbilityLines(s, a)
     local cost, power = Cost(a.spellID)
     local learned = a.spellID and ns.db.learned[a.spellID]
@@ -2039,27 +2255,35 @@ local function RepeatSeconds()
     return math.max(0, math.floor(n))
 end
 
--- Play the pet's hungry sound ("force" for the setting's preview). Returns whether it played.
+-- Play the pet's hungry sound ("force" for the settings' Test button: plays whatever the setting, cuts off a test
+-- still playing, and doesn't hold back the next real one). Returns whether the family has one, and whether the
+-- game played it.
 function Ring:HungrySound(force)
     if not force and ns.db.hungrySound == false then return false end
     local fam = ns.Readable(UnitCreatureFamily("pet"))
     local name = type(fam) == "string" and HUNGRY[fam]
     if type(name) == "table" then name = name[math.random(#name)] end
     if not name then return false end
+    local file = ns.MEDIA .. "sounds\\hungry_" .. name .. ".ogg"
+    if force then
+        if self.testSound then StopSound(self.testSound) end
+        local played, handle = PlaySoundFile(file, "Master")
+        self.testSound = played and handle or nil
+        return true, played and true or false
+    end
     local now = GetTime()
     local gap = RepeatSeconds()
     gap = gap > 0 and math.min(gap, 60) or 60
-    if not force and self.lastHungry and now - self.lastHungry < gap then return false end
+    if self.lastHungry and now - self.lastHungry < gap then return false end
     self.lastHungry = now
-    PlaySoundFile(ns.MEDIA .. "sounds\\hungry_" .. name .. ".ogg", "Master")
-    return true
+    return true, PlaySoundFile(file, "Master") and true or false
 end
 
 -- While the pet isn't happy, the sound again every few seconds (the setting), out of combat only. The clock
 -- starts when it first looks unhappy, so a login with a content pet stays quiet until the time has passed.
 function Ring:HungryRepeat()
     local every = RepeatSeconds()
-    if every <= 0 or ns.db.hungrySound == false or not UnitExists("pet") or UnitIsDead("pet") then
+    if every <= 0 or ns.db.hungrySound == false or self:PetState() ~= "alive" then
         self.hungrySince = nil
         return
     end
@@ -2075,8 +2299,12 @@ end
 function Ring:LearnFeeding()
     local mood = ns.Look.Happiness()
     local key = self:PetKey()
-    -- happiness dropped for the same pet: it's getting hungry
-    if mood and self.lastMood and mood < self.lastMood and key and key == self.lastMoodKey then self:HungrySound() end
+    -- happiness dropped for the same living pet: it's getting hungry (dying costs happiness too, so a drop
+    -- while it's dead, or just as it comes back, isn't hunger)
+    local alive = self:PetState() == "alive" and not (self.revivedAt and GetTime() - self.revivedAt < 10)
+    if alive and mood and self.lastMood and mood < self.lastMood and key and key == self.lastMoodKey then
+        self:HungrySound()
+    end
     self.lastMoodKey = key
     local fed = key and ns.db.fed[key]
     if self.lastMood == 3 and mood == 2 and fed then
@@ -2305,6 +2533,16 @@ function Ring:Tooltip(s, b)
                 .. "you have none."
             or "Mend Pet once your pet is up.", 0.6, 0.6, 0.6, true)
     end
+    -- learning from the pet
+    if s.learning then
+        GameTooltip:AddLine(" ")
+        GameTooltip:AddLine(("Learning %s: use it until you learn it."):format(s.learning.label), 1, 0.82, 0, true)
+    elseif s.key == "centre" and self.learningExtra and #self.learningExtra > 0 then
+        GameTooltip:AddLine(" ")
+        for _, L in ipairs(self.learningExtra) do
+            GameTooltip:AddLine(("Learning %s (not on the ring): have your pet use it."):format(L.label), 1, 0.82, 0, true)
+        end
+    end
     GameTooltip:Show()
 end
 
@@ -2328,7 +2566,7 @@ ns.debug.pet = function()
         end
     end
     local ok, v = pcall(UnitHealthPercent or function() return "n/a" end, "pet", true)
-    ns.Print("  health percent:", ok and ns.Show(v) or ("error " .. tostring(v)), "curves:", Ring.curves and "yes" or "no")
+    ns.Print("  health percent:", ok and ns.Show(v) or ("error " .. tostring(v)), "curves:", Ring.alphaCurves and "yes" or "no")
     ns.Print("  happiness:", ns.Show(ns.Look.Happiness()))
     -- Cooldown readings for each ability (paste this while something is cooling down, in and out of combat).
     for i, a in ipairs(Ring.abilities or {}) do
