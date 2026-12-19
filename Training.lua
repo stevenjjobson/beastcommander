@@ -1145,16 +1145,27 @@ end
 -- the details pane is wide enough (STATS_MIN); the beast grid always starts below it.
 -------------------------------------------------------------------------------
 local STATS_W, STATS_MIN, STAT_H = 132, 440, 13
+-- Stamina: Forever reports 0 for all five of a pet's stats at every index (/bcmd petstats, 0.27.2), so the row
+-- shows only what training adds, with no total. If a later client does report it, the total comes back.
+local function PetStamina()
+    local v = R(select(2, Call(UnitStat, "pet", rawget(_G, "LE_UNIT_STAT_STAMINA") or 3)))
+    if v == 0 then return nil end
+    return v
+end
+-- Resistances: the third value is the effective one (Blizzard's pane shows it; the second is "real").
+local function PetResistance(school)
+    return R(select(3, Call(UnitResistance, "pet", school)))
+end
 local STATS = {
     { "Health", function() return R(Call(UnitHealthMax, "pet")) end },
     { "Armor", function() return R(select(2, Call(UnitArmor, "pet"))) end, "Natural Armor" },
-    { "Stamina", function() return R(select(2, Call(UnitStat, "pet", 3))) end, "Great Stamina" },
+    { "Stamina", PetStamina, "Great Stamina" },
     { "head", "Resistance" },
-    { "Fire", function() return R(select(2, Call(UnitResistance, "pet", 2))) end, "Fire Resistance" },
-    { "Nature", function() return R(select(2, Call(UnitResistance, "pet", 3))) end, "Nature Resistance" },
-    { "Frost", function() return R(select(2, Call(UnitResistance, "pet", 4))) end, "Frost Resistance" },
-    { "Shadow", function() return R(select(2, Call(UnitResistance, "pet", 5))) end, "Shadow Resistance" },
-    { "Arcane", function() return R(select(2, Call(UnitResistance, "pet", 6))) end, "Arcane Resistance" },
+    { "Fire", function() return PetResistance(2) end, "Fire Resistance" },
+    { "Nature", function() return PetResistance(3) end, "Nature Resistance" },
+    { "Frost", function() return PetResistance(4) end, "Frost Resistance" },
+    { "Shadow", function() return PetResistance(5) end, "Shadow Resistance" },
+    { "Arcane", function() return PetResistance(6) end, "Arcane Resistance" },
 }
 local STATS_H = #STATS * STAT_H
 -- The column starts at the top of the details pane, just under the top bar, and runs down beside the
@@ -1259,7 +1270,8 @@ local function PaintStats(d)
                 end
             end
             f.labels[i]:SetText(label)
-            fs:SetText(type(v) == "number" and tostring(math.floor(v + 0.5)) or "?")
+            -- (no total when the game doesn't report one: stamina, for pets on Forever)
+            fs:SetText(type(v) == "number" and tostring(math.floor(v + 0.5)) or "")
         end
     end
 end
@@ -2472,9 +2484,14 @@ ns.debug.petstats = function()
     local function show(...) local t = {} for i = 1, select("#", ...) do t[i] = ns.Show((select(i, ...))) end return table.concat(t, ", ") end
     ns.Print("Health max: " .. show(Call(UnitHealthMax, "pet")))
     ns.Print("Armor (base, effective, armor, +, -): " .. show(Call(UnitArmor, "pet")))
-    ns.Print("Stamina (base, total, +, -): " .. show(Call(UnitStat, "pet", 3)))
+    -- every stat index, with the name the game gives it, to see which one is stamina here
+    ns.Print("LE_UNIT_STAT_STAMINA = " .. tostring(rawget(_G, "LE_UNIT_STAT_STAMINA")))
+    for i = 1, 5 do
+        ns.Print(("Stat %d %s (base, total, +, -): %s"):format(i, tostring(rawget(_G, "SPELL_STAT" .. i .. "_NAME")),
+            show(Call(UnitStat, "pet", i))))
+    end
     for school, name in pairs({ [2] = "Fire", [3] = "Nature", [4] = "Frost", [5] = "Shadow", [6] = "Arcane" }) do
-        ns.Print(name .. " resistance (base, total, +, -): " .. show(Call(UnitResistance, "pet", school)))
+        ns.Print(name .. " resistance (base, real, effective, bonus): " .. show(Call(UnitResistance, "pet", school)))
     end
     local book = PetBook()
     for _, st in ipairs(STATS) do

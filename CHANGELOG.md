@@ -1,5 +1,9 @@
 # Beast Commander
 
+## 0.27.2
+
+- Training panel stats: Stamina shows what training adds but no total, since the game reports 0 for all of a pet's stats (it showed a total of 0). Resistances show the effective value, as Blizzard's pane does. /bcmd petstats lists every stat index with its name.
+
 ## 0.27.1
 
 - The Feed Pet button's bag scan reads only item IDs: it made a new table for every bag slot each time your bags changed (60% of what Beast Commander allocated in a 5-minute /bcmd mem count).
